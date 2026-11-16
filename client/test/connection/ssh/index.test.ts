@@ -189,8 +189,12 @@ describe("ssh connection", () => {
         assert.fail(error.message);
       }
 
-      streamStub.write.callsFake((chunk, cb) => {
+      streamStub.write.callsFake((chunk, ...rest: unknown[]) => {
         if (chunk === "%put --vscode-sas-extension-submit-end--;\n") {
+          const cb = rest.find(
+            (arg): arg is (err?: Error | null) => void =>
+              typeof arg === "function",
+          );
           if (cb) {
             cb(null);
           }
@@ -210,6 +214,17 @@ describe("ssh connection", () => {
           "%put --vscode-sas-extension-submit-end--;\n",
         ),
       ).to.be.true;
+
+      const callback = sandbox.spy();
+      const callbackWithEncoding = sandbox.spy();
+      streamStub.write("%put --vscode-sas-extension-submit-end--;\n", callback);
+      streamStub.write(
+        "%put --vscode-sas-extension-submit-end--;\n",
+        "utf8",
+        callbackWithEncoding,
+      );
+      sinon.assert.calledOnceWithExactly(callback, null);
+      sinon.assert.calledOnceWithExactly(callbackWithEncoding, null);
     });
 
     it("runs long-running code to completion", async () => {
@@ -230,8 +245,12 @@ describe("ssh connection", () => {
         assert.fail(error.message);
       }
 
-      streamStub.write.callsFake((chunk, cb) => {
+      streamStub.write.callsFake((chunk, ...rest: unknown[]) => {
         if (chunk === "%put --vscode-sas-extension-submit-end--;\n") {
+          const cb = rest.find(
+            (arg): arg is (err?: Error | null) => void =>
+              typeof arg === "function",
+          );
           if (cb) {
             cb(null);
           }
@@ -281,8 +300,12 @@ describe("ssh connection", () => {
     });
 
     it("writes closing commands to ssh session", async () => {
-      streamStub.write.callsFake((chunk, cb) => {
+      streamStub.write.callsFake((chunk, ...rest: unknown[]) => {
         if (chunk === "%put --vscode-sas-extension-submit-end--;\n") {
+          const cb = rest.find(
+            (arg): arg is (err?: Error | null) => void =>
+              typeof arg === "function",
+          );
           if (cb) {
             cb(null);
           }
