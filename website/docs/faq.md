@@ -134,6 +134,10 @@ If you need more help, you can enter a GitHub issue by clicking https://github.c
 
 Restart your VS Code session.
 
+### Can I open .sas7bdat files in VS Code?
+
+You can open .sas7bdat files located in SAS Server with a Viya Connection Profile. On open, a temporary library will be created for the parent directory, and the file contents will be opened in the default Table Viewer.
+
 ## Problems Panel questions
 
 ### Can I change the sort order of the messages in the Problems panel?
