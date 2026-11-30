@@ -124,6 +124,8 @@ const useDataViewer = () => {
   const [queryParams, setQueryParamsState] = useState<TableQuery | undefined>(
     undefined,
   );
+  const [hasNoRows, setHasNoRows] = useState(false);
+
   const setQueryParams = (query: TableQuery | undefined) => {
     setQueryParamsState(query);
   };
@@ -147,18 +149,19 @@ const useDataViewer = () => {
     (incomingQueryParams?: TableQuery) => ({
       rowCount: undefined,
       getRows: async (params: IGetRowsParams) => {
-        params.api.setGridOption("activeOverlay", undefined);
         const tableData = await queryTableData(
           params.startRow,
           params.endRow,
           params.sortModel,
           incomingQueryParams || queryParams,
         );
-        if (tableData.rows.length === 0) {
-          params.api.setGridOption("activeOverlay", "agNoRowsOverlay");
-        }
 
         const { rows, count } = tableData;
+
+        if (params.startRow === 0) {
+          setHasNoRows(rows.length === 0);
+        }
+
         const rowData = rows.map(({ cells }) => {
           const row = cells.reduce(
             (carry, cell, index) => ({
@@ -210,6 +213,7 @@ const useDataViewer = () => {
   const refreshResults = useCallback(
     (query: TableQuery | undefined) => {
       const params = queryParams ? { ...queryParams, ...(query || {}) } : query;
+      setHasNoRows(false);
       setQueryParams(params);
       gridRef.current.api.setGridOption("datasource", dataSource(params));
     },
@@ -323,6 +327,7 @@ const useDataViewer = () => {
     setColumns,
     dismissMenu,
     gridRef,
+    hasNoRows,
     initialColumnState,
     openManageColumns,
     manageColumnsOpen,
