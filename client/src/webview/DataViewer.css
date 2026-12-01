@@ -336,6 +336,10 @@ button,
   display: none;
 }
 
+.ag-grid-wrapper.no-results .ag-overlay {
+  display: none;
+}
+
 .all-columns-hidden-overlay {
   position: absolute;
   inset: 0;
