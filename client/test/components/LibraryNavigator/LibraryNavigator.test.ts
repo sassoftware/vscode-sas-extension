@@ -6,14 +6,14 @@ import * as sinon from "sinon";
 import LibraryNavigator from "../../../src/components/LibraryNavigator";
 import { getTableViewerContextAttributes } from "../../../src/components/LibraryNavigator";
 import PaginatedResultSet from "../../../src/components/LibraryNavigator/PaginatedResultSet";
-import type { RunResult } from "../../../src/connection";
-import { Session } from "../../../src/connection/session";
-import DataViewer from "../../../src/panels/DataViewer";
-import TablePropertiesViewer from "../../../src/panels/TablePropertiesViewer";
 import {
   ConnectionType,
   isDirectRestProfile,
 } from "../../../src/components/profile";
+import type { RunResult } from "../../../src/connection";
+import { Session } from "../../../src/connection/session";
+import DataViewer from "../../../src/panels/DataViewer";
+import TablePropertiesViewer from "../../../src/panels/TablePropertiesViewer";
 
 interface WebviewMessagePanel {
   webview: {
