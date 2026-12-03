@@ -10,7 +10,11 @@ interface TableFilterProps {
   disabled: boolean;
 }
 
-const TableFilter = ({ onCommit, initialValue, disabled }: TableFilterProps) => {
+const TableFilter = ({
+  onCommit,
+  initialValue,
+  disabled,
+}: TableFilterProps) => {
   const [filterValue, setFilterValue] = useState(initialValue);
 
   return (
