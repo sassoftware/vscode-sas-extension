@@ -87,6 +87,7 @@ const DataViewer = () => {
     <div className="data-viewer">
       <h1>{title}</h1>
       <TableFilter
+        disabled={Boolean(columnMenu)}
         onCommit={(value) => {
           refreshResults({ filterValue: value });
         }}

@@ -7,9 +7,10 @@ import localize from "./localize";
 interface TableFilterProps {
   onCommit: (value: string) => void;
   initialValue: string;
+  disabled: boolean;
 }
 
-const TableFilter = ({ onCommit, initialValue }: TableFilterProps) => {
+const TableFilter = ({ onCommit, initialValue, disabled }: TableFilterProps) => {
   const [filterValue, setFilterValue] = useState(initialValue);
 
   return (
@@ -17,6 +18,7 @@ const TableFilter = ({ onCommit, initialValue }: TableFilterProps) => {
       <div className="filter-input">
         <input
           type="text"
+          disabled={disabled}
           title={localize("Enter expression")}
           placeholder={localize("Enter expression")}
           value={filterValue}
@@ -30,6 +32,7 @@ const TableFilter = ({ onCommit, initialValue }: TableFilterProps) => {
         {filterValue ? (
           <button
             className="clear"
+            disabled={disabled}
             title={localize("Clear")}
             type="button"
             onClick={() => {
@@ -40,6 +43,7 @@ const TableFilter = ({ onCommit, initialValue }: TableFilterProps) => {
         ) : undefined}
         <button
           className="search"
+          disabled={disabled}
           title={localize("Search")}
           type="button"
           onClick={() => onCommit(filterValue)}
