@@ -25,9 +25,8 @@ import type {
 import ColumnHeader from "./ColumnHeader";
 import { ColumnMenuProps, getColumnMenu } from "./ColumnMenu";
 import localize from "./localize";
-
-declare const acquireVsCodeApi;
-const vscode = acquireVsCodeApi();
+import useManageColumns from "./useManageColumns";
+import vscode from "./vscode";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
@@ -38,6 +37,12 @@ const contextMenuHandler = (e) => {
 export const applyColumnState = (api: GridApi, state: ColumnState[]) => {
   api.applyColumnState({ state, defaultState: { sort: null } });
   api.ensureIndexVisible(0);
+};
+
+export const requestRefreshData = () => {
+  vscode.postMessage({
+    command: "request:refreshData",
+  });
 };
 
 const defaultTimeout = 60 * 1000; // 60 seconds (accounting for compute session expiration)
@@ -134,6 +139,16 @@ const useDataViewer = () => {
     columnMenuRef.current = columnMenu;
   }, [columnMenu]);
 
+  const {
+    initialColumnState,
+    manageColumnsOpen,
+    setManageColumnsOpen,
+    openManageColumns,
+  } = useManageColumns({
+    gridRef,
+    fetchColumns,
+  });
+
   const dataSource = useCallback(
     (incomingQueryParams?: TableQuery) => ({
       rowCount: undefined,
@@ -182,7 +197,7 @@ const useDataViewer = () => {
     [dataSource],
   );
 
-  const dismissMenu = (focusColumn: boolean = true) => {
+  const dismissMenu = useCallback((focusColumn: boolean = true) => {
     if (focusColumn && columnMenuRef.current?.column.colId) {
       // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
       const headerElement = document.querySelector(
@@ -193,7 +208,7 @@ const useDataViewer = () => {
       }
     }
     setColumnMenu(undefined);
-  };
+  }, []);
 
   const refreshResults = useCallback(
     (query: TableQuery | undefined) => {
@@ -204,21 +219,46 @@ const useDataViewer = () => {
     [dataSource, queryParams],
   );
 
+  const resetViewerState = useCallback(() => {
+    const api = gridRef.current?.api;
+
+    if (api) {
+      api.resetColumnState();
+      api.setFilterModel(null);
+    }
+
+    setQueryParams(undefined);
+    setColumnMenu(undefined);
+    setManageColumnsOpen(false);
+  }, [setManageColumnsOpen]);
+
   const displayMenuForColumn = useCallback(
     (api: GridApi, column: AgColumn, rect: DOMRect) => {
       if (columnMenuRef.current?.column) {
         return setColumnMenu(undefined);
       }
       setColumnMenu(
-        getColumnMenu(api, column, rect, dismissMenu, (columnName: string) => {
-          vscode.postMessage({
-            command: "request:loadColumnProperties",
-            data: { columnName },
-          });
-        }),
+        getColumnMenu(
+          api,
+          column,
+          rect,
+          dismissMenu,
+          (columnName: string) => {
+            vscode.postMessage({
+              command: "request:loadColumnProperties",
+              data: { columnName },
+            });
+          },
+          async () => {
+            const opened = await openManageColumns();
+            if (opened) {
+              dismissMenu(false);
+            }
+          },
+        ),
       );
     },
-    [],
+    [dismissMenu, openManageColumns],
   );
 
   useEffect(() => {
@@ -248,10 +288,9 @@ const useDataViewer = () => {
             params.event.key === "Enter" ||
             (params.event.key === "F10" && params.event.shiftKey)
           ) {
-            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-            const dropdown = (params.event.target as HTMLElement).querySelector(
-              ".dropdown",
-            );
+            const dropdown =
+              // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+              (params.event.target as HTMLElement).querySelector(".dropdown");
             if (!dropdown) {
               return true;
             }
@@ -297,10 +336,16 @@ const useDataViewer = () => {
   return {
     columnMenu,
     columns,
+    setColumns,
     dismissMenu,
     gridRef,
+    initialColumnState,
+    openManageColumns,
+    manageColumnsOpen,
     onGridReady,
     refreshResults,
+    setManageColumnsOpen,
+    resetViewerState,
   };
 };
 

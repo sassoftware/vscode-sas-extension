@@ -172,12 +172,25 @@ button,
   background-size: 16px 16px;
 }
 
+.filter-refresh-container {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-bottom: 1rem;
+}
+
+.filter-refresh-container .filter-wrapper {
+  flex: 1;
+  min-width: 0;
+}
+
 .filter-wrapper .filter-input {
   background: var(--vscode-input-background);
-  margin-bottom: 1rem;
+  margin-bottom: 0;
   position: relative;
 }
 .filter-wrapper .filter-input input {
+  display: block;
   color: var(--vscode-input-foreground);
   background: transparent;
   border: none;
@@ -224,4 +237,137 @@ button,
 .vscode-light .filter-wrapper .filter-input button.search {
   background: url(../../../icons/light/search.svg) center no-repeat;
   background-size: 16px 16px;
+}
+
+/* Refresh Data */
+
+.refresh-data-button {
+  width: 32px;
+  flex-shrink: 0;
+  align-self: stretch;
+  padding: 0;
+  border: none;
+  outline: 1px solid var(--vscode-editorGroup-border);
+  background-color: var(--vscode-input-background);
+  cursor: pointer;
+}
+
+.vscode-light .refresh-data-button {
+  background: var(--vscode-input-background)
+    url(../../../icons/light/refreshDataLight.svg) center no-repeat;
+  background-size: 16px 16px;
+}
+
+.vscode-dark .refresh-data-button,
+.vscode-high-contrast .refresh-data-button {
+  background: var(--vscode-input-background)
+    url(../../../icons/dark/refreshDataDark.svg) center no-repeat;
+  background-size: 16px 16px;
+}
+
+.refresh-data-button:hover {
+  background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.refresh-data-button:focus-visible {
+  outline: 1px solid var(--vscode-inputOption-activeBorder);
+}
+
+.vscode-dark .selection-rectangle {
+  background: rgba(4, 55, 114, 0.6);
+  border: 1px solid #4398f9;
+}
+.vscode-dark .selection-rectangle button {
+  background: #4398f9;
+  color: white;
+}
+
+.vscode-light .selection-rectangle {
+  background: rgba(225, 239, 254, 0.6);
+  border: 1px solid #054a99;
+}
+.vscode-light .selection-rectangle button {
+  background: #054a99;
+  color: white;
+}
+
+.selection-rectangle {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 999;
+  display: none;
+}
+
+.selection-rectangle button {
+  border: none;
+  position: absolute;
+  overflow: hidden;
+  bottom: 0;
+  right: 0;
+  padding: 0.5rem;
+  font-weight: bold;
+  opacity: 1;
+  transition: opacity 0.15s ease-in-out;
+}
+
+.selection-rectangle.active button {
+  opacity: 0;
+  transition: opacity 0.15s ease-in-out;
+}
+
+/* All columns hidden */
+
+.ag-grid-wrapper {
+  position: relative;
+  overflow: hidden;
+}
+
+.ag-grid-wrapper.all-columns-hidden .ag-body-vertical-scroll,
+.ag-grid-wrapper.all-columns-hidden .ag-body-horizontal-scroll {
+  display: none;
+}
+
+.ag-grid-wrapper.all-columns-hidden .ag-body-viewport {
+  overflow: hidden;
+}
+
+.ag-grid-wrapper.all-columns-hidden .ag-overlay {
+  display: none;
+}
+
+.all-columns-hidden-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background-color: var(--vscode-editor-background);
+}
+
+.all-columns-hidden-message {
+  color: var(--vscode-foreground);
+  text-align: center;
+}
+
+.all-columns-hidden-button {
+  padding: 6px 16px;
+  border: 1px solid var(--vscode-button-border);
+  background-color: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.all-columns-hidden-button:hover {
+  background-color: var(--vscode-button-hoverBackground);
+}
+
+.all-columns-hidden-button:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 1px var(--vscode-editor-background),
+    0 0 0 3px var(--vscode-button-background);
 }
