@@ -7,6 +7,9 @@ on: pull_request
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      vsix-url: ${{ steps.upload-vsix.outputs.artifact-url }}
+
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -19,8 +22,32 @@ jobs:
       - run: npm run l10n:check
       - run: xvfb-run -a npm run test
         if: runner.os == 'Linux'
+
+      - name: Add PR build information
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node tools/add-pr-build-info.mjs
+
       - run: npx @vscode/vsce package
+
       - uses: actions/upload-artifact@v7
+        id: upload-vsix
         with:
           path: ./*.vsix
           retention-days: 5
+
+  comment:
+    name: PR Summary
+    needs: build
+    if: >-
+      always() &&
+      (needs.build.result == 'success' || needs.build.result == 'failure') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    permissions:
+      pull-requests: write
+    uses: ./.github/workflows/post-pr-build-summary.yml
+    with:
+      vsix-url: ${{ needs.build.outputs.vsix-url }}
+      build-status: ${{ needs.build.result }}
