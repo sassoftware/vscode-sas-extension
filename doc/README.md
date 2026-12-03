@@ -13,6 +13,7 @@
 - [Testing Unreleased Features](#testing-unreleased-features)
   - [Downloading VSIX files](#downloading-vsix-files)
   - [Installing VSIX files](#installing-vsix-files)
+  - [Verifying PR builds](#verifying-pr-builds)
 - [Updating Documentation](#updating-documentation)
 - [Managing Locales](#managing-locales)
   - [Adding a new locale](#adding-a-new-locale)
@@ -150,11 +151,12 @@ You can still try out any commit or pull request (PR) if you don't want to manua
 
 ### Downloading VSIX files
 
-- Open below page with your browser
+- Open below page with your browser:
   - For main branch https://github.com/sassoftware/vscode-sas-extension/actions/workflows/package.yml
   - For Pull Request https://github.com/sassoftware/vscode-sas-extension/actions/workflows/pr.yml
 - Select the commit/PR you want.
 - Download the `artifact.zip` file from the Artifacts section.
+  - For Pull Request, you can also download the file directly using the `Download VSIX` link in the automated build summary comment on the corresponding PR.
 - Unzip it to get the VSIX file.
 
 ### Installing VSIX files
@@ -167,6 +169,18 @@ You can still try out any commit or pull request (PR) if you don't want to manua
 
 - When testing VSIX files, it's usually a good idea to turn off "Extensions: Auto Update" in your VS Code settings to prevent auto-updating to a published version.
 - When switching between multiple VSIX files, it's usually a good idea to clean up the [installation directory](https://code.visualstudio.com/docs/editor/extension-marketplace#_where-are-extensions-installed) after uninstalling a previous version. Otherwise VS Code may cache it as un-published versions may look same.
+
+### Verifying PR builds
+
+- After installing the PR VSIX file, reload or restart VS Code.
+- Open the `Extensions` view and select the SAS extension.
+- Navigate to the `Details` tab and verify the following under `PR Build Information`:
+  - Pull Request
+  - PR Head Commit
+  - Build Number
+  - Build Timestamp
+
+This information is available only in PR builds and helps verify that the intended build is installed.
 
 ## Updating Documentation
 
