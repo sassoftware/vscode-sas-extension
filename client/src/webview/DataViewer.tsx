@@ -177,6 +177,7 @@ export const DataViewer = () => {
       <h1>{title}</h1>
       <div className="filter-refresh-container">
         <TableFilter
+          disabled={Boolean(columnMenu)}
           onCommit={(value) => {
             resetSelection();
             refreshResults({ filterValue: value });
