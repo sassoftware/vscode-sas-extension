@@ -1,0 +1,76 @@
+name: Release Readiness Report
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Start date (YYYY-MM-DD)"
+        required: true
+        type: string
+
+      end_date:
+        description: "End date (YYYY-MM-DD)"
+        required: true
+        type: string
+
+      candidate_version:
+        description: "Expected milestone"
+        required: true
+        type: string
+
+  # Temporary trigger for PR testing.
+  # Remove before merging.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+jobs:
+  release-readiness:
+    name: Generate Release Readiness Report
+
+    # Restrict PR testing to the designated feature branch.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.head_ref == 'pr-sinura-release-readiness-report' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
+
+    runs-on: ubuntu-latest
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      START_DATE: ${{ inputs.start_date || '2026-09-16' }}
+      END_DATE: ${{ inputs.end_date || '2026-12-04' }}
+      CANDIDATE_VERSION: ${{ inputs.candidate_version || '1.22.0' }}
+      TARGET_BRANCH: main
+      ACTOR: ${{ github.actor }}
+      TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+
+    steps:
+      - name: Verify maintainer permissions
+        shell: bash
+        run: |
+          for USER in "$ACTOR" "$TRIGGERING_ACTOR"; do
+            ROLE=$(gh api \
+              "repos/$GITHUB_REPOSITORY/collaborators/$USER/permission" \
+              --jq '.role_name')
+
+            if [[ "$ROLE" != "admin" && "$ROLE" != "maintain" ]]; then
+              echo "::error::Only maintainers and administrators are authorized."
+              exit 1
+            fi
+          done
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Generate release readiness report
+        run: python3 .github/scripts/release-readiness-report.py
