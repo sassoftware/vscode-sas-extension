@@ -17,14 +17,19 @@ import * as path from "path";
 
 import { profileConfig } from "../../commands/profile";
 import { getSession } from "../../connection";
-import { onDidChangeSession } from "../../connection/session";
+import {
+  SessionContextAttributes,
+  onDidChangeSession,
+} from "../../connection/session";
 import DataViewer from "../../panels/DataViewer";
 import TablePropertiesViewer from "../../panels/TablePropertiesViewer";
 import { WebViewManager } from "../../panels/WebviewManager";
 import { SubscriptionProvider } from "../SubscriptionProvider";
 import {
   type ActiveProfileSnapshot,
+  Profile,
   hasActiveProfileChanged,
+  isDirectRestProfile,
 } from "../profile";
 import { treeViewSelections } from "../utils/treeViewSelections";
 import LibraryAdapterFactory from "./LibraryAdapterFactory";
@@ -39,6 +44,12 @@ import {
   TableData,
   TableType,
 } from "./types";
+
+export const getTableViewerContextAttributes = async (
+  profile: Profile | undefined,
+  contextAttributes: () => Promise<SessionContextAttributes>,
+): Promise<SessionContextAttributes> =>
+  isDirectRestProfile(profile) ? undefined : await contextAttributes();
 
 class LibraryNavigator implements SubscriptionProvider {
   private libraryDataProvider: LibraryDataProvider;
@@ -77,7 +88,13 @@ class LibraryNavigator implements SubscriptionProvider {
           fetchColumns: () => TableColumn[],
           options?: { fileName?: string; onClose?: () => Promise<void> },
         ) => {
-          const attributes = await getSession().contextAttributes?.();
+          const activeProfile = profileConfig.getProfileByName(
+            profileConfig.getActiveProfile(),
+          );
+          const attributes = await getTableViewerContextAttributes(
+            activeProfile,
+            () => getSession().contextAttributes?.(),
+          );
           const allowDownload =
             attributes?.allowDownload?.toLowerCase() !== "false";
           const existing = this.webviewManager.panels[item.uid];
