@@ -141,13 +141,10 @@ const useDataViewer = () => {
   };
 
   const columnMenuRef = useRef<ColumnMenuProps | undefined>(columnMenu);
-  const updateColumnMenu = useCallback(
-    (menu: ColumnMenuProps | undefined) => {
-      columnMenuRef.current = menu;
-      setColumnMenu(menu);
-    },
-    [],
-  );
+  const updateColumnMenu = useCallback((menu: ColumnMenuProps | undefined) => {
+    columnMenuRef.current = menu;
+    setColumnMenu(menu);
+  }, []);
 
   const {
     initialColumnState,
@@ -207,18 +204,21 @@ const useDataViewer = () => {
     [dataSource],
   );
 
-  const dismissMenu = useCallback((focusColumn: boolean = true) => {
-    if (focusColumn && columnMenuRef.current?.column.colId) {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      const headerElement = document.querySelector(
-        `.ag-header-cell[col-id="${columnMenuRef.current.column.colId}"]`,
-      ) as HTMLElement;
-      if (headerElement) {
-        headerElement.focus();
+  const dismissMenu = useCallback(
+    (focusColumn: boolean = true) => {
+      if (focusColumn && columnMenuRef.current?.column.colId) {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+        const headerElement = document.querySelector(
+          `.ag-header-cell[col-id="${columnMenuRef.current.column.colId}"]`,
+        ) as HTMLElement;
+        if (headerElement) {
+          headerElement.focus();
+        }
       }
-    }
-    updateColumnMenu(undefined);
-  }, [updateColumnMenu]);
+      updateColumnMenu(undefined);
+    },
+    [updateColumnMenu],
+  );
 
   const refreshResults = useCallback(
     (query: TableQuery | undefined) => {
@@ -245,9 +245,9 @@ const useDataViewer = () => {
   const displayMenuForColumn = useCallback(
     (api: GridApi, column: AgColumn, rect: DOMRect) => {
       if (columnMenuRef.current?.column) {
-      return updateColumnMenu(undefined);
+        return updateColumnMenu(undefined);
       }
-    updateColumnMenu(
+      updateColumnMenu(
         getColumnMenu(
           api,
           column,
