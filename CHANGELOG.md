@@ -7,20 +7,18 @@
 ### Added
 - add refresh action to Table Viewer ([#2141](https://github.com/sassoftware/vscode-sas-extension/issues/2141))
 - open sas7bdat file ([#2156](https://github.com/sassoftware/vscode-sas-extension/issues/2156))
-- auto display final expression, data frame and models
-- improve Python notebook cell output ([#1515](https://github.com/sassoftware/vscode-sas-extension/issues/1515))
+- rename symbol support/find all references ([#2082](https://github.com/sassoftware/vscode-sas-extension/issues/2082))
+- auto display final expression, data frame and models ([#2117](https://github.com/sassoftware/vscode-sas-extension/issues/2117))
 - add manage columns support to table viewer ([#2078](https://github.com/sassoftware/vscode-sas-extension/issues/2078))
-- cleaner python cell output
-- improve Python notebook cell output ([#1515](https://github.com/sassoftware/vscode-sas-extension/issues/1515))
+- cleaner python cell output ([#2060](https://github.com/sassoftware/vscode-sas-extension/issues/2060))
 - suggest existing libraries and datasets in SAS code ([#2077](https://github.com/sassoftware/vscode-sas-extension/issues/2077))
 - autoexec support for IOM and COM ([#2053](https://github.com/sassoftware/vscode-sas-extension/issues/2053))
-- organize SAS settings into categories
+- organize SAS settings into categories ([#2065](https://github.com/sassoftware/vscode-sas-extension/issues/2065))
 - add support for displaying hidden files in SAS Server ([#2016](https://github.com/sassoftware/vscode-sas-extension/issues/2016))
 - **lsp:** custom macro completion with parameters via sas/setCustomMacros ([#2191](https://github.com/sassoftware/vscode-sas-extension/issues/2191))
+- create table copy/paste functionality ([#1820](https://github.com/sassoftware/vscode-sas-extension/issues/1820))
 
 ### Fixed
-- revert 28f67 ([#2235](https://github.com/sassoftware/vscode-sas-extension/issues/2235))
-- intellisense no longer suggests already selected options ([#2126](https://github.com/sassoftware/vscode-sas-extension/issues/2126))
 - documentation update ([#2234](https://github.com/sassoftware/vscode-sas-extension/issues/2234))
 - skip context attribute lookup for direct REST connections ([#2222](https://github.com/sassoftware/vscode-sas-extension/issues/2222))
 - sas7bdat docs ([#2210](https://github.com/sassoftware/vscode-sas-extension/issues/2210))
@@ -28,12 +26,12 @@
 - overlapping no-results message and scrollbars when all column hidden ([#2173](https://github.com/sassoftware/vscode-sas-extension/issues/2173))
 - disable copy/paste while manage cols is open ([#2195](https://github.com/sassoftware/vscode-sas-extension/issues/2195))
 - hide Properties and Download when multiple tables are selected ([#2170](https://github.com/sassoftware/vscode-sas-extension/issues/2170))
-- handle save events when no text editor is active ([#1683](https://github.com/sassoftware/vscode-sas-extension/issues/1683)) ([#2167](https://github.com/sassoftware/vscode-sas-extension/issues/2167))
+- handle save events when no text editor is active ([#2167](https://github.com/sassoftware/vscode-sas-extension/issues/2167))
 - close table and property viewers on delete ([#2175](https://github.com/sassoftware/vscode-sas-extension/issues/2175))
 - singular delete table dialog ([#2168](https://github.com/sassoftware/vscode-sas-extension/issues/2168))
-- renamed python clean output prop
+- renamed python clean output prop ([#2171](https://github.com/sassoftware/vscode-sas-extension/issues/2171))
 - consistent refresh SAS Server and Libraries for IOM and COM ([#2160](https://github.com/sassoftware/vscode-sas-extension/issues/2160))
-- delete key support for lib tables and sas content
+- delete key support for lib tables and sas content ([#2135](https://github.com/sassoftware/vscode-sas-extension/issues/2135))
 - global shortcuts tooltip ([#2137](https://github.com/sassoftware/vscode-sas-extension/issues/2137))
 - handle tables with zero columns in IOM/COM table properties ([#2138](https://github.com/sassoftware/vscode-sas-extension/issues/2138))
 - prevent active session reconnection on unrelated profile changes ([#2125](https://github.com/sassoftware/vscode-sas-extension/issues/2125))
@@ -42,25 +40,25 @@
 - avoid SAS server crashes when switching language modes ([#2028](https://github.com/sassoftware/vscode-sas-extension/issues/2028))
 - sas toggle comment wraps multiline cmnt as single block ([#2104](https://github.com/sassoftware/vscode-sas-extension/issues/2104))
 - sas semantic token ranges ([#2103](https://github.com/sassoftware/vscode-sas-extension/issues/2103))
-- honor workspace scope for sas connection profile operations
-- classify macro functions separately from macro statements
+- honor workspace scope for sas connection profile operations ([#2014](https://github.com/sassoftware/vscode-sas-extension/issues/2014))
+- classify macro functions separately from macro statements ([#2051](https://github.com/sassoftware/vscode-sas-extension/issues/2051))
 - column sorting icon ([#2066](https://github.com/sassoftware/vscode-sas-extension/issues/2066))
+- global macro variables set at session start ([#2038](https://github.com/sassoftware/vscode-sas-extension/issues/2038))
+- multi deletion enhancements ([#1997](https://github.com/sassoftware/vscode-sas-extension/issues/1997))
 
 ### Chore
 - add translations for 1.22.0 ([#2211](https://github.com/sassoftware/vscode-sas-extension/issues/2211))
-- updated setting.json to settings.json
-- python autodisplay and cleaner output readme updates
+- python autodisplay and cleaner output readme updates ([#2209](https://github.com/sassoftware/vscode-sas-extension/issues/2209))
 - documented cleaner python output ([#2180](https://github.com/sassoftware/vscode-sas-extension/issues/2180))
 - Revise testing process and label reference in README ([#2158](https://github.com/sassoftware/vscode-sas-extension/issues/2158))
 - keep l10n bundle in sync ([#2154](https://github.com/sassoftware/vscode-sas-extension/issues/2154))
 - locale script fix and track l10n bundle ([#2152](https://github.com/sassoftware/vscode-sas-extension/issues/2152))
-- create table copy/paste functionality ([#1820](https://github.com/sassoftware/vscode-sas-extension/issues/1820))
 - doc updates ([#2127](https://github.com/sassoftware/vscode-sas-extension/issues/2127))
 - add faq for close session ([#2061](https://github.com/sassoftware/vscode-sas-extension/issues/2061))
 - add codeowners ([#2063](https://github.com/sassoftware/vscode-sas-extension/issues/2063))
 
 ### Docs
-- document workspace and user profile resolution behavior
+- document workspace and user profile resolution behavior ([#2119](https://github.com/sassoftware/vscode-sas-extension/issues/2119))
 
 
 <a name="v1.21.0"></a>
