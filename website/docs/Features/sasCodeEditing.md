@@ -123,3 +123,7 @@ run;
 Signature help provides information for current parameter as you are writing function calls.
 
 ![signatureHelp](/images/signatureHelp.gif)
+
+## Find All References and Rename Symbol
+
+For SAS files, Find All References and Rename Symbol support DATA step variables, datasets, macro variables, macro parameters, and macro programs. Results and rename edits are limited to the active SAS file. DATA step variables are scoped to their DATA step, and datasets are distinguished by library reference and member name. Statically recognizable names in macro constructs such as `%SYMDEL`, `%SYSLPUT`, `%SYSRPUT`, `%SYSEXIST`, `%SYMGLOBAL`, `%SYMLOCAL`, `%SYSMACDELETE`, `%SYSMACEXEC`, and `%SYSMACEXIST` are supported. Dynamically computed names and runtime macro resolution are not evaluated.

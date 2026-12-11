@@ -9,10 +9,10 @@
     "vscode": "^1.89.0"
   },
   "dependencies": {
-    "ag-grid-community": "^36.2.0",
-    "ag-grid-react": "^36.2.0",
+    "ag-grid-community": "^36.3.0",
+    "ag-grid-react": "^36.3.0",
     "axios": "^1.21.0",
-    "highlight.js": "^11.11.1",
+    "highlight.js": "^11.12.0",
     "katex": "^0.18.11",
     "marked": "^17.0.5",
     "marked-katex-extension": "^5.1.13",
@@ -25,8 +25,9 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/ssh2": "^1.15.5",
     "@types/uuid": "^11.0.0",

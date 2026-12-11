@@ -19,6 +19,61 @@ Starting with Visual Studio Code version 1.93, [the language for SQL files has b
 
 :::
 
+### Cleaning up Python notebook output
+
+By default, Python notebook cells display the raw output produced during execution, including SAS log content. You can use the `SAS.notebook.cleanOutput` setting to create a cleaner notebook experience:
+
+- SAS log boilerplate is filtered from notebook output.
+- Python exceptions are displayed as notebook errors.
+- The final Python expression is automatically displayed without requiring a `print()` statement.
+- ODS and graphical output that is generated through `SAS.show()` and related APIs remain available.
+
+To enable the `SAS.notebook.cleanOutput` setting, open the SAS extension setting and select `SAS > Notebook: Clean Output`. The setting is disabled by default.
+
+You can also enable the setting by adding the following code to your settings.json file.
+
+```json
+{
+  "SAS.notebook.cleanOutput": true
+}
+```
+
+### Automatic display of final expressions
+
+When the `SAS.notebook.cleanOutput` setting is enabled, the final Python expression in a notebook cell is automatically displayed.
+
+For example, this expression:
+
+```python
+values = [1, 2, 3]
+values
+```
+
+produces this output:
+
+```text
+[1, 2, 3]
+```
+
+without calling the print() function:
+
+```python
+print(values)
+```
+
+The final expression is displayed using its Python text representation. A final expression that evaluates to `None` is not displayed.
+
+Assigning a value to a variable does not automatically display the value:
+
+```python
+x = 10
+```
+
+### Notes
+
+- The `SAS.notebook.cleanOutput` setting affects only Python notebook cells.
+- If expression analysis cannot be completed, execution falls back to normal notebook behavior.
+
 ## Export
 
 To export your SAS Notebook to other formats, click the **More Actions** (`...`) button on the notebook toolbar at top, and select `Export`. The following formats are supported.

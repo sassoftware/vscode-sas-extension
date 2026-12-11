@@ -15,6 +15,7 @@ import {
   ExecuteCommandParams,
   InitializeResult,
   Location,
+  NotificationType,
   Position,
   PrepareRenameParams,
   Range,
@@ -43,7 +44,12 @@ import { PyrightLanguageProvider } from "./python/PyrightLanguageProvider";
 import { CodeZoneManager } from "./sas/CodeZoneManager";
 import { LanguageServiceProvider, legend } from "./sas/LanguageServiceProvider";
 import type { LibCompleteItem } from "./sas/SyntaxDataProvider";
+import { CustomMacroStore } from "./sas/macros/CustomMacroStore";
 import { isCustomRegionStartComment } from "./sas/utils";
+
+const SetCustomMacrosNotification = new NotificationType<unknown>(
+  "sas/setCustomMacros",
+);
 
 interface DocumentInfo {
   document: TextDocument;
@@ -60,6 +66,7 @@ export const runServer = (
 
   let supportSASGetLibList = false;
   let registeredAdvancedCapabilities = false;
+  const customMacroStore = new CustomMacroStore();
 
   _pyrightLanguageProvider.setSasLspProvider(getLanguageService);
 
@@ -76,8 +83,8 @@ export const runServer = (
       documentSelector: sasSel,
       triggerCharacters: _pyrightLanguageProvider.getClientCapabilities()
         .hasVisualStudioExtensionsCapability
-        ? [".", "[", "@", '"', "'", " "]
-        : [".", "[", '"', "'", " "],
+        ? [".", "[", "@", '"', "'", " ", "%"]
+        : [".", "[", '"', "'", " ", "%"],
       resolveProvider: true,
       workDoneProgress: true,
       completionItem: {
@@ -102,6 +109,8 @@ export const runServer = (
           workDoneProgress: true,
         },
         workspaceSymbolProvider: { workDoneProgress: true },
+        referencesProvider: true,
+        renameProvider: { prepareProvider: true },
         hoverProvider: { workDoneProgress: true },
         completionProvider: completionOpts,
         signatureHelpProvider: {
@@ -126,6 +135,14 @@ export const runServer = (
   });
 
   connection.onInitialized(() => _pyrightLanguageProvider.onInitialized());
+
+  connection.onNotification(SetCustomMacrosNotification, (payload) => {
+    try {
+      customMacroStore.set(payload);
+    } catch {
+      customMacroStore.set(undefined);
+    }
+  });
 
   connection.onRequest(
     "sas/pythonFinalExpression",
@@ -163,7 +180,8 @@ export const runServer = (
         if (
           params.context?.triggerCharacter &&
           params.context.triggerCharacter !== " " &&
-          params.context.triggerCharacter !== "."
+          params.context.triggerCharacter !== "." &&
+          params.context.triggerCharacter !== "%"
         ) {
           return undefined;
         }
@@ -181,6 +199,10 @@ export const runServer = (
         return completionList;
       },
       async python(pyrightLanguageService) {
+        if (params.context?.triggerCharacter === "%") {
+          // "%" is a SAS macro trigger, not a Python one
+          return undefined;
+        }
         const completionList = await pyrightLanguageService.onCompletion(
           params,
           token,
@@ -444,6 +466,13 @@ export const runServer = (
       ) => Location | undefined,
     ) => {
       return await dispatch(params, {
+        async sas(languageService) {
+          return languageService.symbolProvider.getReferences(
+            params.textDocument.uri,
+            params.position,
+            params.context.includeDeclaration,
+          );
+        },
         async python(pyrightLanguageService) {
           return await pyrightLanguageService.onReferences(
             params,
@@ -490,6 +519,9 @@ export const runServer = (
   connection.onPrepareRename(
     async (params: PrepareRenameParams, token: CancellationToken) => {
       return await dispatch(params, {
+        async sas(languageService) {
+          return languageService.symbolProvider.prepareRename(params.position);
+        },
         async python(pyrightLanguageService) {
           return await pyrightLanguageService.onPrepareRenameRequest(
             params,
@@ -503,6 +535,13 @@ export const runServer = (
   connection.onRenameRequest(
     async (params: RenameParams, token: CancellationToken) => {
       return await dispatch(params, {
+        async sas(languageService) {
+          return languageService.symbolProvider.rename(
+            params.textDocument.uri,
+            params.position,
+            params.newName,
+          );
+        },
         async python(pyrightLanguageService) {
           // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
           return (await pyrightLanguageService.onRenameRequest(
@@ -593,6 +632,9 @@ export const runServer = (
     // re-create LanguageServer if document changed
     if (!docInfo.service) {
       docInfo.service = new LanguageServiceProvider(docInfo.document);
+      docInfo.service.completionProvider.setCustomMacroSupport(
+        customMacroStore,
+      );
 
       if (supportSASGetLibList) {
         docInfo.service.setLibService((libId, resolve) =>
@@ -698,8 +740,6 @@ export const runServer = (
     "textDocument/declaration",
     "textDocument/definition",
     "textDocument/typeDefinition",
-    "textDocument/references",
-    "textDocument/rename",
     "textDocument/documentHighlight",
     "textDocument/prepareCallHierarchy",
   ];

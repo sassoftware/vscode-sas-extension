@@ -1,6 +1,6 @@
 // Copyright © 2023, SAS Institute Inc., Cary, NC, USA.  All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import type { GridApi } from "ag-grid-community";
@@ -11,7 +11,7 @@ import ColumnMenu from "./ColumnMenu";
 import ManageColumns from "./ManageColumns";
 import TableFilter from "./TableFilter";
 import localize from "./localize";
-import useDataViewer from "./useDataViewer";
+import useDataViewer, { requestRefreshData } from "./useDataViewer";
 import useSelectionRectangle from "./useSelectionRectangle";
 import useTheme from "./useTheme";
 
@@ -59,7 +59,20 @@ export const DataViewer = () => {
     refreshResults,
     setColumns,
     setManageColumnsOpen,
+    resetViewerState,
   } = useDataViewer();
+
+  // Restore the no-results message when columns become visible again without reapplying the filter
+
+  const wasAllColumnsHidden = useRef(allColumnsHidden);
+
+  useEffect(() => {
+    if (wasAllColumnsHidden.current && !allColumnsHidden) {
+      refreshResults(undefined);
+    }
+
+    wasAllColumnsHidden.current = allColumnsHidden;
+  }, [allColumnsHidden, refreshResults]);
   const [gridDragging, setGridDragging] = useState(false);
   const [focusedCell, setFocusedCell] = useState(null);
   const { onKeyDown, resetSelection, ...selectionRectangleHooks } =
@@ -87,7 +100,7 @@ export const DataViewer = () => {
       },
       getRowData: (rowIndex: string) =>
         gridRef.current?.api.getRowNode(rowIndex),
-      enabled: !gridDragging && allowDownload,
+      enabled: !gridDragging && !manageColumnsOpen && allowDownload,
       scrollContainer: ".ag-grid-scrolling-container",
       scrollViewport: ".ag-grid-viewport",
     });
@@ -113,9 +126,22 @@ export const DataViewer = () => {
   const panelMessageHandler = useCallback(
     (event: MessageEvent) => {
       if (event.data.command === "panel:refreshData") {
-        refreshResults(undefined);
-        setColumns([]);
-        setAllColumnsHidden(false);
+        // The Refresh Data button in the Table Viewer always sends hasChanged as
+        // true or false based on the table's modification timestamp. If it's undefined,
+        // the message comes from the existing refresh flow, so preserve the original behavior.
+        const hasChanged = event.data.data?.hasChanged;
+
+        if (hasChanged === true) {
+          // New refresh: timestamp changed.
+          resetViewerState();
+          setColumns([]);
+          setAllColumnsHidden(false);
+        } else if (hasChanged === undefined) {
+          // Existing refresh: preserve original behavior.
+          refreshResults(undefined);
+          setColumns([]);
+          setAllColumnsHidden(false);
+        }
       }
 
       if (event.data.command === "panel:changeFocus") {
@@ -129,7 +155,7 @@ export const DataViewer = () => {
         }
       }
     },
-    [gridRef, refreshResults, resetSelection, setColumns],
+    [gridRef, refreshResults, resetViewerState, resetSelection, setColumns],
   );
   useEffect(() => {
     document.addEventListener("keydown", handleKeydown);
@@ -149,16 +175,25 @@ export const DataViewer = () => {
   return (
     <div className="data-viewer">
       <h1>{title}</h1>
-      <TableFilter
-        onCommit={(value) => {
-          resetSelection();
-          refreshResults({ filterValue: value });
-        }}
-        initialValue={""}
-      />
+      <div className="filter-refresh-container">
+        <TableFilter
+          onCommit={(value) => {
+            resetSelection();
+            refreshResults({ filterValue: value });
+          }}
+          initialValue={""}
+        />
+        <button
+          type="button"
+          className="refresh-data-button"
+          title={localize("Refresh Data")}
+          aria-label={localize("Refresh Data")}
+          onClick={requestRefreshData}
+        />
+      </div>
       {columnMenu && <ColumnMenu {...columnMenu} />}
       <div
-        className={`ag-grid-wrapper ${theme}`}
+        className={`ag-grid-wrapper ${theme} ${allColumnsHidden ? "all-columns-hidden" : ""}`}
         style={gridStyles}
         onClick={() => columnMenu && dismissMenuWithoutFocus()}
         {...selectionRectangleHooks}
@@ -176,7 +211,9 @@ export const DataViewer = () => {
           rowModelType="infinite"
           theme="legacy"
           noRowsOverlayComponent={() =>
-            localize("No data matches the current filters.")
+            allColumnsHidden
+              ? null
+              : localize("No data matches the current filters.")
           }
           onDragStarted={() => setGridDragging(true)}
           onDragCancelled={() => setGridDragging(false)}
