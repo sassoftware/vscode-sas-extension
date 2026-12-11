@@ -151,7 +151,7 @@ You can still try out any commit or pull request (PR) if you don't want to manua
 
 ### Downloading VSIX files
 
-- Open below page with your browser:
+- Open below page with your browser
   - For main branch https://github.com/sassoftware/vscode-sas-extension/actions/workflows/package.yml
   - For Pull Request https://github.com/sassoftware/vscode-sas-extension/actions/workflows/pr.yml
 - Select the commit/PR you want.
