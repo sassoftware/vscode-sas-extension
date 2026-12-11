@@ -1,0 +1,35 @@
+name: Post PR Build Summary
+
+on:
+  workflow_call:
+    inputs:
+      vsix-url:
+        type: string
+        required: true
+      build-status:
+        type: string
+        required: true
+
+jobs:
+  comment:
+    name: Post Build Results
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Post build details
+        uses: actions/github-script@v7
+        env:
+          VSIX_URL: ${{ inputs.vsix-url }}
+          BUILD_STATUS: ${{ inputs.build-status }}
+        with:
+          script: |
+            const { default: postBuildSummary } = await import(
+              `${process.env.GITHUB_WORKSPACE}/tools/post-pr-build-summary.mjs`
+            );
+
+            await postBuildSummary({ github, context, core });
