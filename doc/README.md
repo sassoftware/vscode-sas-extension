@@ -143,6 +143,7 @@ Only one of these labels should be on a pull request at a time. When you add the
   - If no issues are found, testers replace `Verified` with `Ready for Release`, and assign the GitHub issue to David Bailey (davidbaileync).
   - If an issue is found, testers add comments in the pull request, open a new issue or reopen the existing one, and assign it to the developer.
 - **The manager** adds the milestone and closes the GitHub issue.
+  - Milestones are only added to GitHub issues, they should not be added to individual PRs.
 
 ## Testing Unreleased Features
 
