@@ -45,7 +45,16 @@ const ColumnHeader = ({
     displayMenuForColumn(api, column, ref.current.getBoundingClientRect());
 
   return (
-    <div className={`ag-cell-label-container ${theme}`} role="presentation">
+    <div
+      className={`ag-cell-label-container ${theme}`}
+      data-column-options-header="true"
+      onContextMenuCapture={(event) => {
+        event.preventDefault();
+        displayColumnMenu();
+        event.stopPropagation();
+      }}
+      role="presentation"
+    >
       <div className="ag-header-cell-label" role="presentation">
         <span
           className={`header-icon ${columnIcon}`}
@@ -67,6 +76,7 @@ const ColumnHeader = ({
             ref={ref}
             type="button"
             onClick={displayColumnMenu}
+            data-column-options-trigger="true"
             tabIndex={-1}
             title={localize("Options")}
           >

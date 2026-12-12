@@ -30,8 +30,14 @@ import vscode from "./vscode";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
-const contextMenuHandler = (e) => {
-  e.stopImmediatePropagation();
+const contextMenuHandler = (event: MouseEvent) => {
+  if (
+    event.target instanceof Element &&
+    event.target.closest("[data-column-options-header]")
+  ) {
+    return;
+  }
+  event.stopImmediatePropagation();
 };
 
 export const applyColumnState = (api: GridApi, state: ColumnState[]) => {
@@ -135,9 +141,10 @@ const useDataViewer = () => {
   };
 
   const columnMenuRef = useRef<ColumnMenuProps | undefined>(columnMenu);
-  useEffect(() => {
-    columnMenuRef.current = columnMenu;
-  }, [columnMenu]);
+  const updateColumnMenu = useCallback((menu: ColumnMenuProps | undefined) => {
+    columnMenuRef.current = menu;
+    setColumnMenu(menu);
+  }, []);
 
   const {
     initialColumnState,
@@ -197,18 +204,21 @@ const useDataViewer = () => {
     [dataSource],
   );
 
-  const dismissMenu = useCallback((focusColumn: boolean = true) => {
-    if (focusColumn && columnMenuRef.current?.column.colId) {
-      // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-      const headerElement = document.querySelector(
-        `.ag-header-cell[col-id="${columnMenuRef.current.column.colId}"]`,
-      ) as HTMLElement;
-      if (headerElement) {
-        headerElement.focus();
+  const dismissMenu = useCallback(
+    (focusColumn: boolean = true) => {
+      if (focusColumn && columnMenuRef.current?.column.colId) {
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+        const headerElement = document.querySelector(
+          `.ag-header-cell[col-id="${columnMenuRef.current.column.colId}"]`,
+        ) as HTMLElement;
+        if (headerElement) {
+          headerElement.focus();
+        }
       }
-    }
-    setColumnMenu(undefined);
-  }, []);
+      updateColumnMenu(undefined);
+    },
+    [updateColumnMenu],
+  );
 
   const refreshResults = useCallback(
     (query: TableQuery | undefined) => {
@@ -228,16 +238,16 @@ const useDataViewer = () => {
     }
 
     setQueryParams(undefined);
-    setColumnMenu(undefined);
+    updateColumnMenu(undefined);
     setManageColumnsOpen(false);
-  }, [setManageColumnsOpen]);
+  }, [setManageColumnsOpen, updateColumnMenu]);
 
   const displayMenuForColumn = useCallback(
     (api: GridApi, column: AgColumn, rect: DOMRect) => {
       if (columnMenuRef.current?.column) {
-        return setColumnMenu(undefined);
+        return updateColumnMenu(undefined);
       }
-      setColumnMenu(
+      updateColumnMenu(
         getColumnMenu(
           api,
           column,
@@ -258,7 +268,7 @@ const useDataViewer = () => {
         ),
       );
     },
-    [dismissMenu, openManageColumns],
+    [dismissMenu, openManageColumns, updateColumnMenu],
   );
 
   useEffect(() => {
@@ -281,7 +291,7 @@ const useDataViewer = () => {
         ) => {
           // If a user tabs to a different column, dismiss the column menu
           if (params.event.key === "Tab") {
-            setColumnMenu(undefined);
+            updateColumnMenu(undefined);
             return false;
           }
           if (
@@ -323,7 +333,7 @@ const useDataViewer = () => {
 
       setColumns(columns);
     });
-  }, [columns.length, displayMenuForColumn]);
+  }, [columns.length, displayMenuForColumn, updateColumnMenu]);
 
   useEffect(() => {
     window.addEventListener("contextmenu", contextMenuHandler, true);
