@@ -932,6 +932,37 @@ cas; caslib _all_ assign;
     );
   });
 
+  it("clears SASPROGRAMDIR for untitled URI", () => {
+    const parameters: SASCodeDocumentParameters = {
+      languageId: "sas",
+      code: "data test; run;",
+      selectedCode: "",
+      uri: "untitled:Untitled-1",
+      fileName: "Untitled-1",
+      htmlStyle: "Illuminate",
+      outputHtml: false,
+      checkKeyword: async () => false,
+    };
+
+    const sasCodeDoc = new SASCodeDocument(parameters);
+    const wrappedCode = sasCodeDoc.getWrappedCode();
+
+    assert(
+      wrappedCode.includes("%symdel _SASPROGRAMDIR / nowarn;"),
+      "wrapped code should clear _SASPROGRAMDIR for untitled URIs",
+    );
+    assert(
+      !wrappedCode.includes("%let _SASPROGRAMDIR"),
+      "wrapped code should not set _SASPROGRAMDIR for untitled URIs",
+    );
+    assert(
+      wrappedCode.includes(
+        "%let _SASPROGRAMFILE = %nrquote(%nrstr(Untitled-1));",
+      ),
+      "wrapped code should preserve _SASPROGRAMFILE for untitled documents",
+    );
+  });
+
   it("wrapCodeWithSASProgramFileName with sasContent URI", () => {
     const parameters: SASCodeDocumentParameters = {
       languageId: "sas",
