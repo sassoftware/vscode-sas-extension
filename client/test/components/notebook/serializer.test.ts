@@ -38,4 +38,34 @@ describe("notebook serializer", () => {
       "The data don't match after serialize/deserialize",
     );
   });
+
+  it("round-trips retained logs and separate outputs", async () => {
+    const serializer = new NotebookSerializer();
+    const cell = new vscode.NotebookCellData(
+      vscode.NotebookCellKind.Code,
+      "run;",
+      "sas",
+    );
+    const logs = [{ type: "error", line: "ERROR: test" }];
+    cell.metadata = { sasExecutionLog: logs };
+    cell.outputs = [
+      new vscode.NotebookCellOutput([
+        vscode.NotebookCellOutputItem.text("Error"),
+      ]),
+      new vscode.NotebookCellOutput([
+        vscode.NotebookCellOutputItem.text(
+          "<p>ODS</p>",
+          "application/vnd.sas.ods.html5",
+        ),
+      ]),
+    ];
+    const restored = await serializer.deserializeNotebook(
+      await serializer.serializeNotebook(new vscode.NotebookData([cell])),
+    );
+    assert.deepStrictEqual(restored.cells[0].metadata.sasExecutionLog, logs);
+    assert.deepStrictEqual(
+      restored.cells[0].outputs.map((output) => output.items[0].mime),
+      ["text/plain", "application/vnd.sas.ods.html5"],
+    );
+  });
 });
