@@ -1,10 +1,11 @@
 // Copyright © 2025, SAS Institute Inc., Cary, NC, USA.  All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
-import { Uri, l10n, window, workspace } from "vscode";
+import { NotebookCell, Uri, l10n, window, workspace } from "vscode";
 import type { LanguageClient } from "vscode-languageclient/node";
 
 import path from "path";
 
+import { getStoredSasLog } from "../Serializer";
 import { exportToHTML } from "./toHTML";
 import { exportToSAS } from "./toSAS";
 
@@ -81,21 +82,24 @@ export const exportNotebook = async (client: LanguageClient) => {
   }
 };
 
-export const saveOutput = async () => {
-  const notebook = window.activeNotebookEditor?.notebook;
-  const activeCell = window.activeNotebookEditor?.selection?.start;
+export const saveOutput = async (targetCell?: NotebookCell) => {
+  const notebook =
+    targetCell?.notebook ?? window.activeNotebookEditor?.notebook;
+  const activeCell =
+    targetCell?.index ?? window.activeNotebookEditor?.selection?.start;
 
-  if (!notebook || activeCell === undefined) {
+  if (!notebook || activeCell === undefined || activeCell < 0) {
     return;
   }
 
-  const cell = notebook.cellAt(activeCell);
+  const cell = targetCell ?? notebook.cellAt(activeCell);
   if (!cell) {
     return;
   }
 
   let odsItem = null;
   let logItem = null;
+  const storedLog = getStoredSasLog(cell);
 
   for (const output of cell.outputs) {
     if (!odsItem) {
@@ -126,11 +130,18 @@ export const saveOutput = async () => {
     });
   }
 
-  if (logItem) {
+  if (storedLog?.length || logItem) {
     choices.push({
       label: l10n.t("Save Log"),
       outputType: "log",
     });
+  }
+
+  if (choices.length === 0) {
+    void window.showInformationMessage(
+      l10n.t("No output is available to save."),
+    );
+    return;
   }
 
   const exportChoice = await window.showQuickPick(choices, {
@@ -152,10 +163,13 @@ export const saveOutput = async () => {
       fileName = `${path.basename(notebook.uri.path, ".sasnb")}_${l10n.t("output")}_${
         activeCell + 1
       }.html`;
-    } else if (exportChoice.outputType === "log" && logItem) {
-      const logs: Array<{ line: string; type: string }> = JSON.parse(
-        logItem.data.toString(),
-      );
+    } else if (
+      exportChoice.outputType === "log" &&
+      (storedLog?.length || logItem)
+    ) {
+      const logs: Array<{ line: string; type: string }> = storedLog?.length
+        ? storedLog
+        : JSON.parse(logItem.data.toString());
       content = logs.map((log) => log.line).join("\n");
       fileExtension = "log";
       fileName = `${path.basename(notebook.uri.path, ".sasnb")}_${l10n.t("output")}_${

@@ -36,6 +36,15 @@ describe("Notebook execution preparation", () => {
     const prepare = sinon.stub().resolves("prepared notebook code");
     const cleanOutput = sinon.stub().returns(true);
     const progress = sinon.stub().callsFake((_options, task) => task());
+    const appendExecutionLog = sinon.stub();
+    const applyEdit = sinon.stub().resolves(true);
+    const updateCellMetadata = sinon.stub().callsFake((index, metadata) => ({
+      index,
+      metadata,
+    }));
+    class WorkspaceEdit {
+      set = sinon.stub();
+    }
     class CodeDocument {
       getWrappedNotebookCode = prepare;
       getPythonAutodisplayId() {
@@ -59,12 +68,23 @@ describe("Notebook execution preparation", () => {
           CancellationTokenSource: vscode.CancellationTokenSource,
           NotebookCellOutput: vscode.NotebookCellOutput,
           NotebookCellOutputItem: vscode.NotebookCellOutputItem,
+          NotebookEdit: { updateCellMetadata },
+          WorkspaceEdit,
+          workspace: { applyEdit },
           notebooks: {
             createNotebookController: sinon.stub().returns(controller),
           },
-          window: { withProgress: progress, showErrorMessage: sinon.stub() },
+          window: {
+            withProgress: progress,
+            showErrorMessage: sinon.stub(),
+            showWarningMessage: sinon.stub(),
+          },
         },
         "../../connection": { getSession: () => session },
+        "../logViewer": {
+          "@noCallThru": true,
+          appendExecutionLogFn: appendExecutionLog,
+        },
         "../utils/SASCodeDocument": {
           SASCodeDocument:
             source === undefined ? CodeDocument : SASCodeDocument,
@@ -87,6 +107,19 @@ describe("Notebook execution preparation", () => {
       });
     const client = sinon.createStubInstance(LanguageClient);
     const provider = new NotebookController(client);
+    const executeHandler = controller.executeHandler;
+    controller.executeHandler = sinon
+      .stub()
+      .callsFake((cells: Array<{ document: { languageId: string } }>) =>
+        executeHandler(
+          cells.map((cell, index) => ({
+            index,
+            metadata: {},
+            notebook: { uri: "notebook", isClosed: false },
+            ...cell,
+          })),
+        ),
+      );
     return {
       provider,
       controller,
@@ -96,6 +129,9 @@ describe("Notebook execution preparation", () => {
       cleanOutput,
       progress,
       client,
+      appendExecutionLog,
+      applyEdit,
+      updateCellMetadata,
     };
   }
 
@@ -157,19 +193,23 @@ describe("Notebook execution preparation", () => {
   it("serializes overlapping preparation and preserves output ownership", async () => {
     const { controller, session, prepare, execution } = createController();
     let complete!: (code: string) => void;
-    prepare.onFirstCall().returns(
-      new Promise<string>((resolve) => {
+    let started!: () => void;
+    const preparationStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    prepare.onFirstCall().callsFake(() => {
+      started();
+      return new Promise<string>((resolve) => {
         complete = resolve;
-      }),
-    );
+      });
+    });
     const first = controller.executeHandler([
       { document: { languageId: "python" } },
     ]);
     const second = controller.executeHandler([
       { document: { languageId: "python" } },
     ]);
-    await Promise.resolve();
-    await Promise.resolve();
+    await preparationStarted;
     assert.strictEqual(prepare.callCount, 1);
     assert.strictEqual(session.run.callCount, 0);
     assert.strictEqual(session.onExecutionLogFn, undefined);
@@ -204,19 +244,23 @@ describe("Notebook execution preparation", () => {
   it("interrupts the active run, drops old queued work, and allows a fresh batch", async () => {
     const { controller, session, execution } = createController();
     let complete!: (result: object) => void;
-    session.run.onFirstCall().returns(
-      new Promise((resolve) => {
+    let started!: () => void;
+    const runStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    session.run.onFirstCall().callsFake(() => {
+      started();
+      return new Promise((resolve) => {
         complete = resolve;
-      }),
-    );
+      });
+    });
     const first = controller.executeHandler([
       { document: { languageId: "sas" } },
     ]);
     const queued = controller.executeHandler([
       { document: { languageId: "sas" } },
     ]);
-    await Promise.resolve();
-    await Promise.resolve();
+    await runStarted;
     controller.interruptHandler();
     const fresh = controller.executeHandler([
       { document: { languageId: "sas" } },
@@ -232,20 +276,23 @@ describe("Notebook execution preparation", () => {
   it("cancels preparation and discards queued work on disposal", async () => {
     const { provider, controller, session, prepare, execution } =
       createController();
-    prepare.callsFake(
-      (_client, token: vscode.CancellationToken) =>
-        new Promise<string>((resolve) => {
-          token.onCancellationRequested(() => resolve("cancelled preparation"));
-        }),
-    );
+    let started!: () => void;
+    const preparationStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    prepare.callsFake((_client, token: vscode.CancellationToken) => {
+      started();
+      return new Promise<string>((resolve) => {
+        token.onCancellationRequested(() => resolve("cancelled preparation"));
+      });
+    });
     const first = controller.executeHandler([
       { document: { languageId: "python" } },
     ]);
     const queued = controller.executeHandler([
       { document: { languageId: "python" } },
     ]);
-    await Promise.resolve();
-    await Promise.resolve();
+    await preparationStarted;
     provider.dispose();
     await Promise.all([first, queued]);
     assert.strictEqual(session.run.callCount, 0);
@@ -401,14 +448,19 @@ describe("Notebook execution preparation", () => {
           new TextDecoder().decode(items[0].data),
           "<p>ODS output</p>",
         );
-        assert.strictEqual(
-          items[1].mime,
-          "application/vnd.sas.compute.log.lines",
-        );
-        assert.deepStrictEqual(
-          JSON.parse(new TextDecoder().decode(items[1].data)),
-          languageId === "python" && clean ? logs.slice(2, 4) : logs,
-        );
+        if (languageId === "python") {
+          assert.strictEqual(items.length, 2);
+          assert.strictEqual(
+            items[1].mime,
+            "application/vnd.sas.compute.log.lines",
+          );
+          assert.deepStrictEqual(
+            JSON.parse(new TextDecoder().decode(items[1].data)),
+            clean ? logs.slice(2, 4) : logs,
+          );
+        } else {
+          assert.strictEqual(items.length, 1);
+        }
         assert.strictEqual(execution.end.firstCall.args[0], true);
       });
     }
@@ -473,6 +525,179 @@ describe("Notebook execution preparation", () => {
       assert.strictEqual(execution.end.firstCall.args[0], false);
     });
   }
+
+  for (const languageId of ["sas", "sql", "r"]) {
+    for (const severity of ["error", "warning", "both"] as const) {
+      for (const html5 of ["", "<p>ODS</p>"]) {
+        it(`renders ${languageId} ${severity} separately with HTML: ${!!html5}`, async () => {
+          const {
+            controller,
+            session,
+            execution,
+            appendExecutionLog,
+            updateCellMetadata,
+          } = createController();
+          const logs: LogLine[] = [
+            ...(severity !== "error"
+              ? [{ type: "warning" as const, line: "WARNING: test" }]
+              : []),
+            ...(severity !== "warning"
+              ? [{ type: "error" as const, line: "ERROR: test" }]
+              : []),
+          ];
+          session.run.callsFake(async () => {
+            session.onExecutionLogFn(logs);
+            return { html5 };
+          });
+          await controller.executeHandler([{ document: { languageId } }]);
+          const outputs: vscode.NotebookCellOutput[] =
+            execution.replaceOutput.firstCall.args[0];
+          assert.strictEqual(outputs.length, html5 ? 2 : 1);
+          assert.strictEqual(outputs[0].items.length, 1);
+          assert.strictEqual(outputs[0].items[0].mime, "text/plain");
+          assert.strictEqual(
+            new TextDecoder().decode(outputs[0].items[0].data),
+            `⚠ Execution completed with ${severity === "warning" ? "warnings" : "errors"}. See the cell status bar or cell menu for details.`,
+          );
+          if (html5) {
+            assert.strictEqual(outputs[1].items.length, 1);
+            assert.strictEqual(
+              outputs[1].items[0].mime,
+              "application/vnd.sas.ods.html5",
+            );
+            assert.strictEqual(
+              new TextDecoder().decode(outputs[1].items[0].data),
+              html5,
+            );
+          }
+          assert.deepStrictEqual(appendExecutionLog.firstCall.args, [logs]);
+          assert.deepStrictEqual(
+            updateCellMetadata.firstCall.args[1].sasExecutionLog,
+            logs,
+          );
+          assert.strictEqual(execution.end.callCount, 1);
+          assert.strictEqual(
+            execution.end.firstCall.args[0],
+            severity === "warning",
+          );
+        });
+      }
+    }
+  }
+
+  it("recognizes warning text even when the log type is normal", async () => {
+    const { controller, session, execution } = createController();
+    session.run.callsFake(async () => {
+      session.onExecutionLogFn([{ type: "normal", line: "WARNING: test" }]);
+      return {};
+    });
+    await controller.executeHandler([{ document: { languageId: "sas" } }]);
+    const item = execution.replaceOutput.firstCall.args[0][0].items[0];
+    assert.ok(new TextDecoder().decode(item.data).includes("warnings"));
+    assert.strictEqual(execution.end.firstCall.args[0], true);
+  });
+
+  it("shows a safe notification and retains context when a SAS run throws", async () => {
+    const { controller, session, execution, updateCellMetadata } =
+      createController();
+    session.run.rejects(new Error("sensitive execution detail"));
+    await controller.executeHandler([{ document: { languageId: "sas" } }]);
+    const item = execution.replaceOutput.firstCall.args[0][0].items[0];
+    assert.strictEqual(item.mime, "text/plain");
+    const message = new TextDecoder().decode(item.data);
+    assert.ok(message.includes("completed with errors"));
+    assert.ok(!message.includes("sensitive execution detail"));
+    assert.deepStrictEqual(
+      updateCellMetadata.firstCall.args[1].sasExecutionLog,
+      [{ type: "error", line: "Execution failed." }],
+    );
+    assert.strictEqual(execution.end.callCount, 1);
+    assert.strictEqual(execution.end.firstCall.args[0], false);
+  });
+
+  it("waits for retained logs before ending an interrupted execution", async () => {
+    const { controller, session, execution, applyEdit, progress } =
+      createController();
+    let finishRun!: (result: object) => void;
+    let runStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      runStarted = resolve;
+    });
+    session.run.callsFake(() => {
+      session.onExecutionLogFn([{ type: "note", line: "partial log" }]);
+      runStarted();
+      return new Promise((resolve) => {
+        finishRun = resolve;
+      });
+    });
+    let finishEdit!: (value: boolean) => void;
+    let editStarted!: () => void;
+    const saving = new Promise<void>((resolve) => {
+      editStarted = resolve;
+    });
+    applyEdit.callsFake(() => {
+      editStarted();
+      return new Promise<boolean>((resolve) => {
+        finishEdit = resolve;
+      });
+    });
+    const pending = controller.executeHandler([
+      { document: { languageId: "sas" } },
+    ]);
+    await started;
+    controller.interruptHandler();
+    finishRun({});
+    await saving;
+    assert.strictEqual(execution.end.callCount, 0);
+    finishEdit(true);
+    await pending;
+    await progress.firstCall.returnValue;
+    assert.strictEqual(execution.end.callCount, 1);
+    assert.strictEqual(execution.end.firstCall.args[0], undefined);
+  });
+
+  it("does not execute when the previous retained log cannot be cleared", async () => {
+    const { controller, session, execution, applyEdit } = createController();
+    applyEdit.resolves(false);
+    await controller.executeHandler([
+      {
+        document: { languageId: "sas" },
+        metadata: { sasExecutionLog: [{ type: "error", line: "old" }] },
+      },
+    ]);
+    assert.strictEqual(session.run.callCount, 0);
+    assert.strictEqual(execution.clearOutput.callCount, 0);
+    assert.strictEqual(execution.end.callCount, 1);
+    assert.strictEqual(execution.end.firstCall.args[0], undefined);
+  });
+
+  it("does not submit a cell interrupted while clearing its prior log", async () => {
+    const { controller, session, execution, applyEdit } = createController();
+    let finishEdit!: (value: boolean) => void;
+    let editStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      editStarted = resolve;
+    });
+    applyEdit.onFirstCall().callsFake(() => {
+      editStarted();
+      return new Promise<boolean>((resolve) => {
+        finishEdit = resolve;
+      });
+    });
+    const pending = controller.executeHandler([
+      {
+        document: { languageId: "sas" },
+        metadata: { sasExecutionLog: [{ type: "error", line: "old" }] },
+      },
+    ]);
+    await started;
+    controller.interruptHandler();
+    finishEdit(true);
+    await pending;
+    assert.strictEqual(session.run.callCount, 0);
+    assert.strictEqual(execution.end.callCount, 1);
+    assert.strictEqual(execution.end.firstCall.args[0], undefined);
+  });
 
   for (const languageId of ["sas", "r", "sql"]) {
     it(`preserves ${languageId} execution`, async () => {

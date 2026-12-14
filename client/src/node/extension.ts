@@ -53,6 +53,7 @@ import {
 } from "../components/StatusBarItem";
 import { LogTokensProvider, legend } from "../components/logViewer";
 import { sasDiagnostic } from "../components/logViewer/sasDiagnostics";
+import { CellLog } from "../components/notebook/CellLog";
 import { NotebookController } from "../components/notebook/Controller";
 import { NotebookSerializer } from "../components/notebook/Serializer";
 import { exportNotebook, saveOutput } from "../components/notebook/exporters";
@@ -287,6 +288,7 @@ export function activate(context: ExtensionContext) {
       "sas-notebook",
       new NotebookSerializer(),
     ),
+    new CellLog(),
     new NotebookController(client),
     commands.registerCommand("SAS.notebook.new", newSASNotebook),
     commands.registerCommand("SAS.file.new", newSASFile),
