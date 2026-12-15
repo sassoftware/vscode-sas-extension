@@ -40,19 +40,8 @@ export default async function postBuildSummary({ github, context, core }) {
     }
   }
 
-  // Store artifact information for scheduled expiry checks.
-  const artifactMarker = artifactId
-    ? `<!-- pr-build-artifact: ${JSON.stringify({
-        artifactId,
-        expiresAt,
-        runId: context.runId,
-        commitSha,
-      })} -->`
-    : "";
-
   const body = [
     marker,
-    artifactMarker,
     "<table>",
     "  <tr>",
     "    <td><strong>Status:</strong></td>",
