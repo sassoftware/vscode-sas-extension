@@ -481,7 +481,6 @@ linked_issues = {}
 issue_prs = {}
 pr_issues = {}
 unlinked_prs = []
-external_issues = {}
 completed_issues = {}
 
 print("Retrieving merged pull requests...")
@@ -541,22 +540,25 @@ for pr in paginate(
         number=pr["number"]
     ))
 
+    # Retain all linked references for PR details.
     pr_issues[pr["number"]] = issues
 
+    # A PR with an external linked issue is still
+    # considered a PR with a linked issue.
     if not issues:
         unlinked_prs.append(pr)
 
     for issue in issues:
+        # Only validate issues belonging to this repository.
+        if issue["repository"]["nameWithOwner"] != repository:
+            continue
+
         issue_id = issue["id"]
 
         issue_prs.setdefault(
             issue_id,
             []
         ).append(pr)
-
-        if issue["repository"]["nameWithOwner"] != repository:
-            external_issues[issue_id] = issue
-            continue
 
         linked_issues[issue_id] = issue
 
@@ -847,8 +849,7 @@ checks = {
     "Issues with Incorrect Milestone": len(mismatched),
     "Merged PRs Without Linked Issues": len(unlinked_prs),
     "Open Issues Linked to Merged PRs": len(open_linked_issues),
-    "Open Issues in Release Milestone": len(open_milestone_issues),
-    "External Linked Issues": len(external_issues)
+    "Open Issues in Release Milestone": len(open_milestone_issues)
 }
 
 
@@ -931,8 +932,7 @@ has_findings = any([
     mismatched,
     unlinked_prs,
     open_linked_issues,
-    open_milestone_issues,
-    external_issues
+    open_milestone_issues
 ])
 
 report.extend([
@@ -992,17 +992,6 @@ if open_milestone_issues:
     )
 
 
-if external_issues:
-    add_collapsible_section(
-        report,
-        "External Linked Issues",
-        len(external_issues),
-        issue_table(
-            list(external_issues.values())
-        )
-    )
-
-
 # Complete release details.
 
 report.extend([
@@ -1053,7 +1042,6 @@ generate_excel_report(
     open_linked_issues=open_linked_issues,
     open_milestone_issues=open_milestone_issues,
     completed_issues=list(completed_issues.values()),
-    external_issues=list(external_issues.values()),
     issue_prs=issue_prs,
     pr_issues=pr_issues
 )

@@ -115,7 +115,6 @@ def auto_size_columns(worksheet):
 
         header = column[0].value
 
-        # Keep sufficient space for manual review entries.
         if header == "Reviewed By":
             worksheet.column_dimensions[
                 column_letter
@@ -127,6 +126,16 @@ def auto_size_columns(worksheet):
             worksheet.column_dimensions[
                 column_letter
             ].width = 40
+
+            continue
+
+        if isinstance(header, str) and (
+            header.startswith("Associated PR ")
+            or header.startswith("Linked Issue ")
+        ):
+            worksheet.column_dimensions[
+                column_letter
+            ].width = 19
 
             continue
 
@@ -178,11 +187,67 @@ def milestone_name(issue):
     )
 
 
-def format_references(items):
-    return ", ".join(
-        f"#{item['number']}"
-        for item in items
-    ) or "—"
+# Dynamic reference column helpers.
+
+def get_max_reference_count(
+    items,
+    reference_mapping,
+    key
+):
+    # Retain at least one reference column,
+    # even if no items have associated references.
+    return max(
+        1,
+        max(
+            (
+                len(
+                    reference_mapping.get(
+                        item[key],
+                        []
+                    )
+                )
+                for item in items
+            ),
+            default=0
+        )
+    )
+
+
+def create_reference_headers(prefix, count):
+    return [
+        f"{prefix} {index}"
+        for index in range(1, count + 1)
+    ]
+
+
+def create_reference_values(references, count):
+    values = [
+        f"#{reference['number']}"
+        for reference in references
+    ]
+
+    # Keep unused reference cells empty.
+    values.extend(
+        [None] * (count - len(values))
+    )
+
+    return values
+
+
+def add_reference_hyperlinks(
+    worksheet,
+    row,
+    start_column,
+    references
+):
+    for index, reference in enumerate(references):
+        add_hyperlink(
+            worksheet.cell(
+                row=row,
+                column=start_column + index
+            ),
+            reference["url"]
+        )
 
 
 # Generate the Summary worksheet.
@@ -308,27 +373,51 @@ def create_pr_sheet(
         title=sheet_name
     )
 
+    max_linked_issues = get_max_reference_count(
+        pull_requests,
+        pr_issues,
+        "number"
+    )
+
+    issue_headers = create_reference_headers(
+        "Linked Issue",
+        max_linked_issues
+    )
+
     headers = [
         "PR",
         "Title",
         "Author",
         "Merge Date (UTC)",
-        "Linked Issues",
+        *issue_headers,
         *REVIEW_HEADERS
     ]
 
     worksheet.append(headers)
 
+    linked_issue_start_column = 5
+
     for pr in sorted(
         pull_requests,
         key=lambda item: item["mergedAt"]
     ):
-        issues = pr_issues.get(
-            pr["number"],
-            []
+        issues = sorted(
+            pr_issues.get(
+                pr["number"],
+                []
+            ),
+            key=lambda item: (
+                item["number"],
+                item["url"]
+            )
         )
 
         author = pr.get("author") or {}
+
+        issue_values = create_reference_values(
+            issues,
+            max_linked_issues
+        )
 
         row = append_row(
             worksheet,
@@ -337,27 +426,31 @@ def create_pr_sheet(
                 pr["title"],
                 author.get("login", "—"),
                 pr["mergedAt"][:10],
-                format_references(issues),
+                *issue_values,
                 None,
                 None
             ]
         )
 
+        # Add the primary PR hyperlink.
         add_hyperlink(
             worksheet.cell(row, 1),
             pr["url"]
         )
 
-        if len(issues) == 1:
-            add_hyperlink(
-                worksheet.cell(row, 5),
-                issues[0]["url"]
-            )
+        # Add an individual hyperlink for each linked issue.
+        add_reference_hyperlinks(
+            worksheet,
+            row,
+            linked_issue_start_column,
+            issues
+        )
 
+        # Highlight PRs without linked issues.
         if not issues:
             worksheet.cell(
                 row,
-                5
+                linked_issue_start_column
             ).fill = WARNING_FILL
 
     finalize_worksheet(worksheet)
@@ -376,10 +469,21 @@ def create_issue_sheet(
         title=sheet_name
     )
 
+    max_associated_prs = get_max_reference_count(
+        issues,
+        issue_prs,
+        "id"
+    )
+
+    pr_headers = create_reference_headers(
+        "Associated PR",
+        max_associated_prs
+    )
+
     headers = [
         "Issue",
         "Title",
-        "Associated PRs",
+        *pr_headers,
         "Milestone",
         "Milestone Status",
         "State",
@@ -389,13 +493,28 @@ def create_issue_sheet(
 
     worksheet.append(headers)
 
+    associated_pr_start_column = 3
+
+    # Resolve column positions dynamically because
+    # the number of associated PR columns may vary.
+    milestone_status_column = (
+        headers.index("Milestone Status") + 1
+    )
+
+    state_column = (
+        headers.index("State") + 1
+    )
+
     for issue in sorted(
         issues,
         key=lambda item: item["number"]
     ):
-        associated_prs = issue_prs.get(
-            issue["id"],
-            []
+        associated_prs = sorted(
+            issue_prs.get(
+                issue["id"],
+                []
+            ),
+            key=lambda item: item["number"]
         )
 
         milestone = issue.get("milestone")
@@ -409,12 +528,17 @@ def create_issue_sheet(
 
         closed_at = issue.get("closedAt")
 
+        pr_values = create_reference_values(
+            associated_prs,
+            max_associated_prs
+        )
+
         row = append_row(
             worksheet,
             [
                 f"#{issue['number']}",
                 issue["title"],
-                format_references(associated_prs),
+                *pr_values,
                 milestone_name(issue),
                 milestone_status,
                 issue["state"],
@@ -424,20 +548,24 @@ def create_issue_sheet(
             ]
         )
 
+        # Add the primary issue hyperlink.
         add_hyperlink(
             worksheet.cell(row, 1),
             issue["url"]
         )
 
-        if len(associated_prs) == 1:
-            add_hyperlink(
-                worksheet.cell(row, 3),
-                associated_prs[0]["url"]
-            )
+        # Add an individual hyperlink for each associated PR.
+        add_reference_hyperlinks(
+            worksheet,
+            row,
+            associated_pr_start_column,
+            associated_prs
+        )
 
+        # Highlight milestone validation results.
         milestone_cell = worksheet.cell(
             row,
-            5
+            milestone_status_column
         )
 
         if milestone_status == "Correct":
@@ -445,69 +573,12 @@ def create_issue_sheet(
         else:
             milestone_cell.fill = WARNING_FILL
 
+        # Highlight open issues.
         if issue["state"] == "OPEN":
             worksheet.cell(
                 row,
-                6
+                state_column
             ).fill = WARNING_FILL
-
-    finalize_worksheet(worksheet)
-
-
-# Generate individual PR-Issue relationships.
-
-def create_pr_issue_mapping_sheet(
-    workbook,
-    merged_prs,
-    pr_issues
-):
-    worksheet = workbook.create_sheet(
-        title="PR-Issue Mapping"
-    )
-
-    headers = [
-        "PR",
-        "PR Title",
-        "Issue",
-        "Issue Title",
-        "Milestone",
-        "Issue State",
-        *REVIEW_HEADERS
-    ]
-
-    worksheet.append(headers)
-
-    for pr in sorted(
-        merged_prs,
-        key=lambda item: item["number"]
-    ):
-        for issue in pr_issues.get(
-            pr["number"],
-            []
-        ):
-            row = append_row(
-                worksheet,
-                [
-                    f"#{pr['number']}",
-                    pr["title"],
-                    f"#{issue['number']}",
-                    issue["title"],
-                    milestone_name(issue),
-                    issue["state"],
-                    None,
-                    None
-                ]
-            )
-
-            add_hyperlink(
-                worksheet.cell(row, 1),
-                pr["url"]
-            )
-
-            add_hyperlink(
-                worksheet.cell(row, 3),
-                issue["url"]
-            )
 
     finalize_worksheet(worksheet)
 
@@ -528,7 +599,6 @@ def generate_excel_report(
     open_linked_issues,
     open_milestone_issues,
     completed_issues,
-    external_issues,
     issue_prs,
     pr_issues
 ):
@@ -603,20 +673,6 @@ def generate_excel_report(
         completed_issues,
         issue_prs,
         candidate
-    )
-
-    create_issue_sheet(
-        workbook,
-        "External Issues",
-        external_issues,
-        issue_prs,
-        candidate
-    )
-
-    create_pr_issue_mapping_sheet(
-        workbook,
-        merged_prs,
-        pr_issues
     )
 
     workbook.active = 0
