@@ -13,6 +13,7 @@
 - [Testing Unreleased Features](#testing-unreleased-features)
   - [Downloading VSIX files](#downloading-vsix-files)
   - [Installing VSIX files](#installing-vsix-files)
+  - [Verifying PR builds](#verifying-pr-builds)
 - [Updating Documentation](#updating-documentation)
 - [Managing Locales](#managing-locales)
   - [Adding a new locale](#adding-a-new-locale)
@@ -143,6 +144,7 @@ Only one of these labels should be on a pull request at a time. When you add the
   - If no issues are found, testers replace `Verified` with `Ready for Release`, and assign the GitHub issue to David Bailey (davidbaileync).
   - If an issue is found, testers add comments in the pull request, open a new issue or reopen the existing one, and assign it to the developer.
 - **The manager** adds the milestone and closes the GitHub issue.
+  - Milestones are only added to GitHub issues, they should not be added to individual PRs.
 
 ## Testing Unreleased Features
 
@@ -155,6 +157,7 @@ You can still try out any commit or pull request (PR) if you don't want to manua
   - For Pull Request https://github.com/sassoftware/vscode-sas-extension/actions/workflows/pr.yml
 - Select the commit/PR you want.
 - Download the `artifact.zip` file from the Artifacts section.
+  - For Pull Request, you can also download the file directly using the `Download VSIX` link in the automated build summary comment on the corresponding PR.
 - Unzip it to get the VSIX file.
 
 ### Installing VSIX files
@@ -167,6 +170,18 @@ You can still try out any commit or pull request (PR) if you don't want to manua
 
 - When testing VSIX files, it's usually a good idea to turn off "Extensions: Auto Update" in your VS Code settings to prevent auto-updating to a published version.
 - When switching between multiple VSIX files, it's usually a good idea to clean up the [installation directory](https://code.visualstudio.com/docs/editor/extension-marketplace#_where-are-extensions-installed) after uninstalling a previous version. Otherwise VS Code may cache it as un-published versions may look same.
+
+### Verifying PR builds
+
+- After installing the PR VSIX file, reload or restart VS Code.
+- Open the `Extensions` view and select the SAS extension.
+- Navigate to the `Details` tab and verify the following under `PR Build Information`:
+  - Pull Request
+  - PR Head Commit
+  - Build Number
+  - Build Timestamp
+
+This information is available only in PR builds and helps verify that the intended build is installed.
 
 ## Updating Documentation
 
