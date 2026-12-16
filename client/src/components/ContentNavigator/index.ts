@@ -633,6 +633,9 @@ class ContentNavigator implements SubscriptionProvider {
       );
     } catch (error) {
       this.showOpenDatasetError(error);
+      // if there are any issues opening the table, we still want to run the
+      // onClose callback to do any necessary cleanup
+      await onClose?.();
     }
   }
 
@@ -647,11 +650,12 @@ class ContentNavigator implements SubscriptionProvider {
         if (uploadedFile) {
           await this.contentModel.delete(uploadedFile);
         }
+      } catch {
+        // Ignore cleanup failures for uploaded temporary datasets.
+      } finally {
         if (uploadFolder) {
           await this.contentModel.delete(uploadFolder);
         }
-      } catch {
-        // Ignore cleanup failures for uploaded temporary datasets.
       }
     };
 

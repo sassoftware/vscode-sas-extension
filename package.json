@@ -1008,7 +1008,7 @@
         },
         {
           "command": "SAS.server.openLocalDataset",
-          "when": "resourceExtname =~ /^\\.sas7bdat$/i && SAS.connectionType == rest",
+          "when": "resourceExtname =~ /^\\.sas7bdat$/i",
           "group": "navigation@999"
         }
       ],
