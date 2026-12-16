@@ -3,19 +3,14 @@ name: Release Readiness Report
 on:
   workflow_dispatch:
     inputs:
-      start_date:
-        description: "Start date (YYYY-MM-DD)"
+      candidate_version:
+        description: "Release milestone (e.g. 1.23.0)"
         required: true
         type: string
 
       end_date:
-        description: "End date (YYYY-MM-DD)"
-        required: true
-        type: string
-
-      candidate_version:
-        description: "Expected milestone"
-        required: true
+        description: "End date (YYYY-MM-DD, optional)"
+        required: false
         type: string
 
   # Temporary trigger for PR testing.
@@ -34,7 +29,7 @@ jobs:
     name: Generate Release Readiness Report
 
     # Restrict PR testing to the designated feature branch.
-    if: >
+    if: >-
       github.event_name == 'workflow_dispatch' ||
       (
         github.head_ref == 'pr-sinura-release-readiness-report' &&
@@ -45,9 +40,8 @@ jobs:
 
     env:
       GH_TOKEN: ${{ github.token }}
-      START_DATE: ${{ inputs.start_date || '2026-09-16' }}
-      END_DATE: ${{ inputs.end_date || '2026-12-04' }}
       CANDIDATE_VERSION: ${{ inputs.candidate_version || '1.22.0' }}
+      END_DATE: ${{ inputs.end_date }}
       TARGET_BRANCH: main
       ACTOR: ${{ github.actor }}
       TRIGGERING_ACTOR: ${{ github.triggering_actor }}
@@ -71,6 +65,17 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install report dependencies
+        run: python3 -m pip install openpyxl==3.1.5
 
       - name: Generate release readiness report
         run: python3 .github/scripts/release-readiness-report.py
+
+      - name: Upload Excel report
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-readiness-${{ env.CANDIDATE_VERSION }}
+          path: release-readiness-report.xlsx
+          if-no-files-found: error
