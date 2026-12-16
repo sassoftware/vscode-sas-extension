@@ -76,6 +76,14 @@ export abstract class WebView {
       )
       .join("");
 
+    // Need to handle apostrophes for languages such as French & Italian, otherwise the JSON breaks
+    // inside the HTML and displays all the strings as English within the Webview.
+    const l10nAttribute = JSON.stringify(
+      this.l10nMessages ? this.l10nMessages() : {},
+    )
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
     this.panel.webview.html = `<!DOCTYPE html>
       <html lang="en">
         <head>
@@ -87,7 +95,7 @@ export abstract class WebView {
           ${styles}
           <title>${this.title}</title>
         </head>
-        <body data-l10n='${JSON.stringify(this.l10nMessages ? this.l10nMessages() : {})}'>
+        <body data-l10n="${l10nAttribute}">
           ${this.body()}
           ${scripts}
         </body>

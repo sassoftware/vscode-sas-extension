@@ -17,14 +17,19 @@ import * as path from "path";
 
 import { profileConfig } from "../../commands/profile";
 import { getSession } from "../../connection";
-import { onDidChangeSession } from "../../connection/session";
+import {
+  SessionContextAttributes,
+  onDidChangeSession,
+} from "../../connection/session";
 import DataViewer from "../../panels/DataViewer";
 import TablePropertiesViewer from "../../panels/TablePropertiesViewer";
 import { WebViewManager } from "../../panels/WebviewManager";
 import { SubscriptionProvider } from "../SubscriptionProvider";
 import {
   type ActiveProfileSnapshot,
+  Profile,
   hasActiveProfileChanged,
+  isDirectRestProfile,
 } from "../profile";
 import { treeViewSelections } from "../utils/treeViewSelections";
 import LibraryAdapterFactory from "./LibraryAdapterFactory";
@@ -39,6 +44,12 @@ import {
   TableData,
   TableType,
 } from "./types";
+
+export const getTableViewerContextAttributes = async (
+  profile: Profile | undefined,
+  contextAttributes: () => Promise<SessionContextAttributes>,
+): Promise<SessionContextAttributes> =>
+  isDirectRestProfile(profile) ? undefined : await contextAttributes();
 
 class LibraryNavigator implements SubscriptionProvider {
   private libraryDataProvider: LibraryDataProvider;
@@ -65,6 +76,7 @@ class LibraryNavigator implements SubscriptionProvider {
             viewer.dispose();
           } else if (viewer instanceof DataViewer) {
             viewer.invalidateColumns();
+            viewer.invalidateSession();
           }
         });
       }),
@@ -76,23 +88,35 @@ class LibraryNavigator implements SubscriptionProvider {
           fetchColumns: () => TableColumn[],
           options?: { fileName?: string; onClose?: () => Promise<void> },
         ) => {
-          const attributes = await getSession().contextAttributes?.();
+          const activeProfile = profileConfig.getProfileByName(
+            profileConfig.getActiveProfile(),
+          );
+          const attributes = await getTableViewerContextAttributes(
+            activeProfile,
+            () => getSession().contextAttributes?.(),
+          );
           const allowDownload =
             attributes?.allowDownload?.toLowerCase() !== "false";
           const existing = this.webviewManager.panels[item.uid];
-          this.webviewManager.render(
-            new DataViewer(
-              this.extensionUri,
-              item.uid,
-              paginator,
-              fetchColumns,
-              (columnName: string) => {
-                this.displayTableProperties(item, true, columnName);
-              },
-              allowDownload,
-            ),
+          const viewer = new DataViewer(
+            this.extensionUri,
             item.uid,
+            paginator,
+            fetchColumns,
+            (columnName: string) => {
+              this.displayTableProperties(item, true, columnName);
+            },
+            allowDownload,
+            () => this.libraryDataProvider.getTableInfo(item),
           );
+
+          try {
+            await viewer.initializeModifiedTimeStamp();
+          } catch {
+            // Allow the Table Viewer to open if metadata retrieval fails.
+          }
+
+          this.webviewManager.render(viewer, item.uid);
           // if we are opening a .sas7bdat file, we want the tab label
           // to match the file name that was just opened, not our
           // temp table that we create on the fly
