@@ -50,7 +50,7 @@ const fileValidator = (
     sourceType === ContentSourceType.SASServer
       ? /[?/\\*"|:<>]/g
       : /[;/\\{}<>]/g;
-  return !invalidChars.test(value) && /^([^/<>;\\{}]+)\.\w+$/.test(value)
+  return !invalidChars.test(value) && /^([^/<>\\]+)\.\w+$/.test(value)
     ? null
     : Messages.FileValidationError;
 };

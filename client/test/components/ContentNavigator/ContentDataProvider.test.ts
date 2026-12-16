@@ -147,7 +147,7 @@ const createDataProvider = () => {
 };
 
 describe("ContentNavigator validation", () => {
-  it("rejects invalid file names for SAS Server and SAS Content through the actual input validation", async () => {
+  it("validates file names for SAS Server and SAS Content through New File and Rename", async () => {
     const registerCommandStub = sinon.stub(commands, "registerCommand");
     const showInputBoxStub = sinon.stub(window, "showInputBox");
     showInputBoxStub.resolves(undefined);
@@ -162,19 +162,30 @@ describe("ContentNavigator validation", () => {
     );
     const navSubscriptions = nav.getSubscriptions();
 
-    const serverHandler = registerCommandStub.withArgs(
-      "SAS.server.addFileResource",
-      sinon.match.func,
-    ).firstCall.args[1] as (resource: any) => Promise<void>;
+    for (const command of ["addFileResource", "renameResource"]) {
+      const serverHandler = registerCommandStub.withArgs(
+        `SAS.server.${command}`,
+        sinon.match.func,
+      ).firstCall.args[1] as (resource: ContentItem) => Promise<void>;
 
-    await serverHandler({} as ContentItem);
-    const serverValidate = showInputBoxStub.firstCall.args[0].validateInput as (
-      value: string,
-    ) => string | null;
+      await serverHandler(mockContentItem());
+      const serverValidate = showInputBoxStub.lastCall.args[0]
+        .validateInput as (value: string) => string | null;
 
-    expect(serverValidate("bad?name.sas")).to.equal("Invalid file name.");
-    expect(serverValidate("bad:name.sas")).to.equal("Invalid file name.");
-    expect(serverValidate("goodname.sas")).to.equal(null);
+      for (const character of ["?", "*", '"', "|", ":", "<", ">", "\\", "/"]) {
+        expect(serverValidate(`bad${character}name.sas`)).to.equal(
+          "Invalid file name.",
+        );
+      }
+      for (const name of [
+        "good;name.sas",
+        "good{name.sas",
+        "good}name.sas",
+        "goodname.sas",
+      ]) {
+        expect(serverValidate(name)).to.equal(null);
+      }
+    }
 
     registerCommandStub.resetHistory();
     showInputBoxStub.resetHistory();
@@ -190,18 +201,21 @@ describe("ContentNavigator validation", () => {
     );
     const contentNavSubscriptions = contentNav.getSubscriptions();
 
-    const contentHandler = registerCommandStub.withArgs(
-      "SAS.content.addFileResource",
-      sinon.match.func,
-    ).firstCall.args[1] as (resource: any) => Promise<void>;
+    for (const command of ["addFileResource", "renameResource"]) {
+      const contentHandler = registerCommandStub.withArgs(
+        `SAS.content.${command}`,
+        sinon.match.func,
+      ).firstCall.args[1] as (resource: ContentItem) => Promise<void>;
 
-    await contentHandler({} as ContentItem);
-    const contentValidate = showInputBoxStub.firstCall.args[0]
-      .validateInput as (value: string) => string | null;
+      await contentHandler(mockContentItem());
+      const contentValidate = showInputBoxStub.lastCall.args[0]
+        .validateInput as (value: string) => string | null;
 
-    expect(contentValidate("bad;name.sas")).to.equal("Invalid file name.");
-    expect(contentValidate("bad{name.sas")).to.equal("Invalid file name.");
-    expect(contentValidate("goodname.sas")).to.equal(null);
+      for (const name of ["bad;name.sas", "bad{name.sas", "bad}name.sas"]) {
+        expect(contentValidate(name)).to.equal("Invalid file name.");
+      }
+      expect(contentValidate("goodname.sas")).to.equal(null);
+    }
 
     navSubscriptions
       .filter((subscription) => Boolean(subscription))
