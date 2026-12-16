@@ -9,6 +9,10 @@ on:
 jobs:
   package:
     runs-on: ubuntu-latest
+    outputs:
+      has-updated: ${{ steps.package-json.outputs.has-updated }}
+      version: ${{ steps.package-json.outputs.version }}
+
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -39,3 +43,28 @@ jobs:
           git tag -f v${{ steps.package-json.outputs.version }}
           git push -f origin v${{ steps.package-json.outputs.version }}
         if: steps.package-json.outputs.has-updated == 'true'
+
+  update-release-labels:
+    name: Update Release Labels
+    needs: package
+    if: ${{ success() && needs.package.outputs.has-updated == 'true' }}
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ".nvmrc"
+
+      - name: Update release labels
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.package.outputs.version }}
+        run: node tools/update-release-labels.mjs

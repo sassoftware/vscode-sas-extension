@@ -107,17 +107,18 @@ Here is the testing process for this project. Code is merged through pull reques
 
 ### Label Quick Reference
 
-| Label                    | Stage                                  | Added by  | When                                 |
-| ------------------------ | -------------------------------------- | --------- | ------------------------------------ |
-| `Ready for Test`         | PR is ready for testing (before merge) | Developer | Code review is approved              |
-| `In Test`                | Tester is testing the PR branch        | Tester    | Testing on the topic branch starts   |
-| `Ready for Merge`        | PR branch testing is done              | Tester    | All issues pass on the topic branch  |
-| `Ready for Verification` | Merged, needs checking on main         | Developer | The PR is merged to main             |
-| `In Verification`        | Tester is verifying on the main branch | Tester    | Verification on main starts          |
-| `Verified`               | Confirmed on main                      | Tester    | All issues pass on main              |
-| `Ready for Release`      | Release check passed                   | Tester    | Re-verified on the release candidate |
+| Label                    | Stage                                  | Added by   | When                                 |
+| ------------------------ | -------------------------------------- | ---------- | ------------------------------------ |
+| `Ready for Test`         | PR is ready for testing (before merge) | Developer  | Code review is approved              |
+| `In Test`                | Tester is testing the PR branch        | Tester     | Testing on the topic branch starts   |
+| `Ready for Merge`        | PR branch testing is done              | Tester     | All issues pass on the topic branch  |
+| `Ready for Verification` | Merged, needs checking on main         | Developer  | The PR is merged to main             |
+| `In Verification`        | Tester is verifying on the main branch | Tester     | Verification on main starts          |
+| `Verified`               | Confirmed on main                      | Tester     | All issues pass on main              |
+| `Ready for Release`      | Release check passed                   | Tester     | Re-verified on the release candidate |
+| `Released`               | Officially released                    | Automation | Release is successfully published    |
 
-Only one of these labels should be on a pull request at a time. When you add the next label, remove the previous one.
+Only one of these labels should be on a pull request at a time. When you add the next label, remove the previous one. The transition from `Ready for Release` to `Released` is handled automatically.
 
 ### 1. Before Merge: Review and Testing
 
@@ -144,6 +145,12 @@ Only one of these labels should be on a pull request at a time. When you add the
   - If no issues are found, testers replace `Verified` with `Ready for Release`, and assign the GitHub issue to David Bailey (davidbaileync).
   - If an issue is found, testers add comments in the pull request, open a new issue or reopen the existing one, and assign it to the developer.
 - **The manager** adds the milestone and closes the GitHub issue.
+
+### 4. After Release: Label Update
+
+- Once the official release is successfully published, the release workflow automatically replaces `Ready for Release` with `Released` on all pull requests merged into main that have the `Ready for Release` label.
+- No manual label updates are required when the automation completes successfully.
+- The label update summary is available in the [Package and Publish VSIX](https://github.com/sassoftware/vscode-sas-extension/actions/workflows/package.yml) workflow run.
 
 ## Testing Unreleased Features
 
