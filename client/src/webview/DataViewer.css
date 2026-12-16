@@ -354,14 +354,6 @@ button,
   background-color: var(--vscode-editorWidget-background);
 }
 
-.all-columns-hidden-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-}
-
 .all-columns-hidden-message {
   color: var(--vscode-foreground);
   text-align: center;
