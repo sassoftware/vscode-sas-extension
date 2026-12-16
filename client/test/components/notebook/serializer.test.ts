@@ -68,4 +68,41 @@ describe("notebook serializer", () => {
       ["text/plain", "application/vnd.sas.ods.html5"],
     );
   });
+
+  it("round-trips Python logs and preserves older Python output", async () => {
+    const serializer = new NotebookSerializer();
+    const cell = new vscode.NotebookCellData(
+      vscode.NotebookCellKind.Code,
+      "print('hello')",
+      "python",
+    );
+    const logs = [{ type: "normal", line: "hello" }];
+    cell.metadata = { sasExecutionLog: logs };
+    cell.outputs = [
+      new vscode.NotebookCellOutput([
+        vscode.NotebookCellOutputItem.text("hello", "text/plain"),
+      ]),
+    ];
+    const oldCell = new vscode.NotebookCellData(
+      vscode.NotebookCellKind.Code,
+      "print('old')",
+      "python",
+    );
+    oldCell.outputs = cell.outputs;
+    const restored = await serializer.deserializeNotebook(
+      await serializer.serializeNotebook(
+        new vscode.NotebookData([cell, oldCell]),
+      ),
+    );
+    assert.deepStrictEqual(restored.cells[0].metadata.sasExecutionLog, logs);
+    assert.strictEqual(
+      decoder.decode(restored.cells[0].outputs[0].items[0].data),
+      "hello",
+    );
+    assert.strictEqual(restored.cells[1].metadata?.sasExecutionLog, undefined);
+    assert.strictEqual(
+      decoder.decode(restored.cells[1].outputs[0].items[0].data),
+      "hello",
+    );
+  });
 });

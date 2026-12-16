@@ -3,18 +3,21 @@
 import * as vscode from "vscode";
 
 import type { LogLine } from "../../connection";
-import { getStoredSasLog } from "./Serializer";
+import { SUPPORTED_CELL_LANGUAGES, getStoredSasLog } from "./Serializer";
 
 const scheme = "sas-cell-log";
 const command = "SAS.notebook.showCellLog";
 const logMime = "application/vnd.sas.compute.log.lines";
 
 function getCellLog(cell: vscode.NotebookCell): LogLine[] | undefined {
-  if (!["sas", "sql", "r"].includes(cell.document.languageId)) {
+  if (!SUPPORTED_CELL_LANGUAGES.includes(cell.document.languageId)) {
     return undefined;
   }
   let parsed: unknown = getStoredSasLog(cell);
   if (parsed === undefined) {
+    if (cell.document.languageId === "python") {
+      return undefined;
+    }
     const item = cell.outputs
       .flatMap((output) => output.items)
       .find((output) => output.mime === logMime);
@@ -98,8 +101,14 @@ export class CellLog implements vscode.Disposable {
               text = vscode.l10n.t(
                 "Show Cell Log - Execution completed with warnings.",
               );
-            } else {
+            } else if (cell.executionSummary?.success === false) {
+              icon = "error";
+              text = vscode.l10n.t("Show Cell Log");
+            } else if (cell.executionSummary?.success === true) {
               icon = "pass";
+              text = vscode.l10n.t("Show Cell Log");
+            } else {
+              icon = "output";
               text = vscode.l10n.t("Show Cell Log");
             }
             const item = new vscode.NotebookCellStatusBarItem(
