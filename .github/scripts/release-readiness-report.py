@@ -289,8 +289,6 @@ def find_previous_release(merge_commit_oid):
         if version >= candidate_version:
             break
 
-        # Exclude release references outside the
-        # selected release's ancestry.
         if not is_ancestor(
             tag,
             scope["target_reference"]
@@ -412,6 +410,110 @@ def is_in_release_scope(pr):
     return True
 
 
+# Documentation detection.
+
+def is_documentation_file(filename):
+    if not filename:
+        return False
+
+    path = filename.lower()
+    basename = path.rsplit("/", 1)[-1]
+
+    # Exclude release history and repository templates.
+    if basename.startswith((
+        "changelog.",
+        "pull_request_template."
+    )):
+        return False
+
+    if path.startswith(".chglog/"):
+        return False
+
+    if any(
+        part in {
+            "issue_template",
+            "pull_request_template",
+            "discussion_template",
+            "node_modules",
+            ".docusaurus"
+        }
+        for part in path.split("/")[:-1]
+    ):
+        return False
+
+    # Exclude metadata files.
+    if basename in {
+        ".gitignore",
+        ".gitkeep",
+        ".nojekyll",
+        ".ds_store",
+        "thumbs.db"
+    }:
+        return False
+
+    # Include documentation directories and assets.
+    if path.startswith((
+        "website/docs/",
+        "website/static/images/",
+        "website/i18n/",
+        "doc/",
+        "docs/",
+        "documentation/"
+    )):
+        return True
+
+    # Include documentation formats anywhere in the repository.
+    return path.endswith((
+        ".md",
+        ".mdx",
+        ".markdown",
+        ".rst",
+        ".adoc",
+        ".asciidoc"
+    ))
+
+
+def has_documentation_changes(pr):
+    pages = json.loads(
+        subprocess.check_output(
+            [
+                "gh",
+                "api",
+                f"repos/{repository}/pulls/"
+                f"{pr['number']}/files?per_page=100",
+                "--paginate",
+                "--slurp"
+            ],
+            text=True
+        )
+    )
+
+    changed_files = [
+        changed_file
+        for page in pages
+        for changed_file in page
+    ]
+
+    # GitHub returns a maximum of 3,000 changed files.
+    # Do not report None when the response is incomplete.
+    if len(changed_files) != pr["changedFiles"]:
+        raise RuntimeError(
+            f"Incomplete changed-files data "
+            f"for PR #{pr['number']}."
+        )
+
+    # Check both paths to include renamed or moved files.
+    return any(
+        is_documentation_file(
+            changed_file["filename"]
+        )
+        or is_documentation_file(
+            changed_file.get("previous_filename")
+        )
+        for changed_file in changed_files
+    )
+
+
 # GraphQL query definitions.
 
 ISSUE_FIELDS = """
@@ -439,6 +541,7 @@ PR_FIELDS = """
     mergedAt
     updatedAt
     baseRefName
+    changedFiles
     mergeCommit {
         oid
     }
@@ -594,9 +697,6 @@ query(
 """
 
 
-# Search merged PR descriptions for issue references.
-# Results are verified before being included.
-
 ASSOCIATED_PRS_SEARCH_QUERY = """
 query(
     $search: String!,
@@ -646,8 +746,7 @@ if not candidate_milestone:
     )
 
 
-# Cache linked issue lookups so that the same PR
-# is not queried repeatedly.
+# Cache linked issue lookups.
 
 @lru_cache(maxsize=None)
 def get_linked_issues(pr_number):
@@ -667,12 +766,10 @@ def get_linked_issues(pr_number):
 merged_prs = []
 linked_issues = {}
 
-# Only associations within the selected release.
-# Used for existing release validation and counting.
+# Selected release associations for validation and counting.
 issue_prs = {}
 
-# Associations displayed in the report.
-# Includes verified PRs from previous releases.
+# Display associations including previous releases.
 all_issue_prs = {}
 
 pr_issues = {}
@@ -704,6 +801,10 @@ for pr in paginate(
 
     if is_bot_pr(pr):
         continue
+
+    pr["documentation_changed"] = (
+        has_documentation_changes(pr)
+    )
 
     merged_prs.append(pr)
 
@@ -815,8 +916,7 @@ def milestone_status(issue):
     return "Correct"
 
 
-# All tracked issues are retained for milestone validation,
-# including open issues linked to merged PRs.
+# All tracked issues are retained for milestone validation.
 
 all_issues = {
     **linked_issues,
@@ -853,18 +953,8 @@ for issue in all_issues.values():
 
 # Historical associated PR discovery.
 #
-# Historical associations are used for display only.
-# They do not affect existing release counts.
-
-
-# Recognize explicit GitHub issue-closing references,
-# including:
-#
-# Fixes #1200
-# Closes #1200
-# Resolves #1200
-# Fixes owner/repository#1200
-# Fixes https://github.com/owner/repository/issues/1200
+# Historical associations are used for display only
+# and do not affect existing release counts.
 
 def has_explicit_issue_reference(pr, issue_number):
     body = pr.get("body") or ""
@@ -909,7 +999,6 @@ def has_explicit_issue_reference(pr, issue_number):
 
 
 def has_verified_issue_association(pr, issue):
-    # Prefer GitHub's explicit closing-issue relationship.
     linked = get_linked_issues(
         pr["number"]
     )
@@ -920,8 +1009,6 @@ def has_verified_issue_association(pr, issue):
     ):
         return True
 
-    # Fall back to explicit closing references
-    # in the PR description.
     return has_explicit_issue_reference(
         pr,
         issue["number"]
@@ -949,7 +1036,6 @@ def create_display_pr(pr, release_tag=None):
 
 
 # Retrieve merged PR candidates for an issue.
-# Exclude PRs after the selected cutoff.
 
 def find_associated_pr_candidates(issue):
     search = (
@@ -1011,8 +1097,6 @@ def collect_associated_prs(issue):
 
         merge_commit_oid = get_merge_commit_oid(pr)
 
-        # Determine whether this PR is within the
-        # selected release or a previous release.
         if is_in_release_scope(pr):
             release_tag = None
 
@@ -1021,8 +1105,6 @@ def collect_associated_prs(issue):
                 merge_commit_oid
             )
 
-            # Ignore subsequent releases and PRs
-            # that cannot be assigned to a previous release.
             if not release_tag:
                 continue
 
@@ -1037,8 +1119,7 @@ def collect_associated_prs(issue):
             release_tag
         )
 
-    # Display current release PRs first,
-    # followed by previous release PRs.
+    # Display current release PRs first.
     return sorted(
         associations.values(),
         key=lambda pr: (
@@ -1175,8 +1256,9 @@ def issue_table(issues):
 
 def pr_table(prs):
     lines = [
-        "| PR | Title | Author | Merge Date | Linked Issues |",
-        "|---|---|---|---|---|"
+        "| PR | Title | Author | Merge Date | "
+        "Linked Issues | Documentation Changed |",
+        "|---|---|---|---|---|---|"
     ]
 
     for pr in sorted(
@@ -1193,12 +1275,19 @@ def pr_table(prs):
 
         author = pr.get("author") or {}
 
+        documentation_changed = (
+            "Yes"
+            if pr["documentation_changed"]
+            else "None"
+        )
+
         lines.append(
             f"| {link(pr)} "
             f"| {safe_text(pr['title'])} "
             f"| {safe_text(author.get('login', '—'))} "
             f"| {pr['mergedAt'][:10]} "
-            f"| {issues} |"
+            f"| {issues} "
+            f"| {documentation_changed} |"
         )
 
     lines.append("")
@@ -1250,8 +1339,6 @@ metadata = {
 
 
 # Release overview.
-#
-# Historical associated PRs do not affect these counts.
 
 overview = {
     "Total Merged PRs": len(merged_prs),
@@ -1264,8 +1351,6 @@ overview = {
 
 
 # Release readiness checks.
-# Milestone validation covers all tracked issues,
-# not just completed issues.
 
 checks = {
     "Issues with Correct Milestone": len(assigned),
@@ -1423,6 +1508,10 @@ if open_milestone_issues:
 
 report.extend([
     "## Complete Release Details",
+    "",
+    "> Documentation Changed indicates whether a PR "
+    "includes documentation or documentation asset changes. "
+    "Changelog-only changes are excluded.",
     ""
 ])
 
@@ -1453,11 +1542,6 @@ add_collapsible_section(
 
 
 # Generate the Excel report.
-#
-# Pass the complete display mapping to Excel,
-# including PRs from previous releases.
-#
-# The function signature remains unchanged.
 
 print("Generating Excel report...")
 

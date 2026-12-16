@@ -136,9 +136,8 @@ def auto_size_columns(worksheet):
             default=0
         )
 
-        # Reference columns may contain release information,
-        # such as "#1951 (Released in v1.21.0)".
-        # Adjust their widths according to the actual content.
+        # Reference columns may contain previous
+        # release information.
         if isinstance(header, str) and (
             header.startswith("Associated PR ")
             or header.startswith("Linked Issue ")
@@ -200,8 +199,7 @@ def get_max_reference_count(
     reference_mapping,
     key
 ):
-    # Retain at least one reference column,
-    # even if no items have associated references.
+    # Retain at least one reference column.
     return max(
         1,
         max(
@@ -227,17 +225,6 @@ def create_reference_headers(prefix, count):
 
 
 def create_reference_values(references, count):
-    # Use the display label when available.
-    #
-    # Current release:
-    #   #2101
-    #
-    # Previous release:
-    #   #1951 (Released in v1.21.0)
-    #
-    # Regular issue references continue to display
-    # only their issue number.
-
     values = [
         reference.get(
             "display_label",
@@ -246,7 +233,6 @@ def create_reference_values(references, count):
         for reference in references
     ]
 
-    # Keep unused reference cells empty.
     values.extend(
         [None] * (count - len(values))
     )
@@ -410,6 +396,7 @@ def create_pr_sheet(
         "Author",
         "Merge Date (UTC)",
         *issue_headers,
+        "Documentation Changed",
         *REVIEW_HEADERS
     ]
 
@@ -447,10 +434,17 @@ def create_pr_sheet(
                 author.get("login", "—"),
                 pr["mergedAt"][:10],
                 *issue_values,
+                "Yes" if pr["documentation_changed"] else "None",
                 None,
                 None
             ]
         )
+        
+        if pr["documentation_changed"]:
+            worksheet.cell(
+                row,
+                headers.index("Documentation Changed") + 1
+            ).fill = SUCCESS_FILL
 
         # Add the primary PR hyperlink.
         add_hyperlink(
@@ -458,7 +452,7 @@ def create_pr_sheet(
             pr["url"]
         )
 
-        # Add an individual hyperlink for each linked issue.
+        # Add individual linked issue hyperlinks.
         add_reference_hyperlinks(
             worksheet,
             row,
@@ -515,8 +509,7 @@ def create_issue_sheet(
 
     associated_pr_start_column = 3
 
-    # Resolve column positions dynamically because
-    # the number of associated PR columns may vary.
+    # Resolve column positions dynamically.
     milestone_status_column = (
         headers.index("Milestone Status") + 1
     )
@@ -529,8 +522,7 @@ def create_issue_sheet(
         issues,
         key=lambda item: item["number"]
     ):
-        # Display PRs from the selected release first,
-        # followed by PRs from previous releases.
+        # Display current release PRs first.
         associated_prs = sorted(
             issue_prs.get(
                 issue["id"],
@@ -579,9 +571,7 @@ def create_issue_sheet(
             issue["url"]
         )
 
-        # Add an individual hyperlink for each associated PR.
-        # The entire display label remains clickable,
-        # including previous release information.
+        # Add individual associated PR hyperlinks.
         add_reference_hyperlinks(
             worksheet,
             row,
