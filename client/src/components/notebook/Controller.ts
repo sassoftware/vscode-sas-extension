@@ -30,7 +30,13 @@ export class NotebookController {
   private _cancellation: vscode.CancellationTokenSource | undefined;
   private _running = false;
 
-  constructor(private readonly client?: BaseLanguageClient) {
+  constructor(
+    private readonly client?: BaseLanguageClient,
+    private readonly onCellLogPersisted?: (
+      cell: vscode.NotebookCell,
+      logs: LogLine[],
+    ) => void,
+  ) {
     this._controller = vscode.notebooks.createNotebookController(
       this.controllerId,
       this.notebookType,
@@ -107,11 +113,11 @@ export class NotebookController {
 
     const cleanOutput = getNotebookCleanOutput();
     let executionSuccess: boolean | undefined;
-    let retainLog = !isPythonCell;
+    let retainLog = true;
     let stopRemainingCells = false;
 
     try {
-      if (!isPythonCell && Array.isArray(cell.metadata[SAS_LOG_METADATA_KEY])) {
+      if (Array.isArray(cell.metadata[SAS_LOG_METADATA_KEY])) {
         retainLog = false;
         try {
           const edit = new vscode.WorkspaceEdit();
@@ -157,9 +163,7 @@ export class NotebookController {
       session.onExecutionLogFn = (logLines) => {
         if (collecting) {
           logs = logs.concat(logLines);
-          if (!isPythonCell) {
-            appendExecutionLogFn(logLines);
-          }
+          appendExecutionLogFn(logLines);
         }
       };
       this._running = true;
@@ -230,46 +234,38 @@ export class NotebookController {
           }
         }
       } else {
-        if (isPythonCell) {
-          this.appendRawOutput(result, logs, outputItems);
-        } else {
-          const hasErrors = logs.some((line) => line.type === "error");
-          const hasWarnings = logs.some(
-            (line) =>
-              line.type === "warning" || line.line.startsWith("WARNING:"),
+        const hasErrors = logs.some((line) => line.type === "error");
+        const hasWarnings = logs.some(
+          (line) => line.type === "warning" || line.line.startsWith("WARNING:"),
+        );
+
+        success = !hasErrors;
+
+        if (hasErrors || hasWarnings) {
+          outputs.push(
+            new vscode.NotebookCellOutput([
+              vscode.NotebookCellOutputItem.text(
+                hasErrors
+                  ? vscode.l10n.t(
+                      "⚠ Execution completed with errors. See the cell status bar or cell menu for details.",
+                    )
+                  : vscode.l10n.t(
+                      "⚠ Execution completed with warnings. See the cell status bar or cell menu for details.",
+                    ),
+              ),
+            ]),
           );
-          success = !hasErrors;
-          if (hasErrors) {
-            outputs.push(
-              new vscode.NotebookCellOutput([
-                vscode.NotebookCellOutputItem.text(
-                  vscode.l10n.t(
-                    "⚠ Execution completed with errors. See the cell status bar or cell menu for details.",
-                  ),
-                ),
-              ]),
-            );
-          } else if (hasWarnings) {
-            outputs.push(
-              new vscode.NotebookCellOutput([
-                vscode.NotebookCellOutputItem.text(
-                  vscode.l10n.t(
-                    "⚠ Execution completed with warnings. See the cell status bar or cell menu for details.",
-                  ),
-                ),
-              ]),
-            );
-          }
-          if (result.html5?.length) {
-            outputs.push(
-              new vscode.NotebookCellOutput([
-                vscode.NotebookCellOutputItem.text(
-                  result.html5,
-                  "application/vnd.sas.ods.html5",
-                ),
-              ]),
-            );
-          }
+        }
+
+        if (result.html5?.length) {
+          outputs.push(
+            new vscode.NotebookCellOutput([
+              vscode.NotebookCellOutputItem.text(
+                result.html5,
+                "application/vnd.sas.ods.html5",
+              ),
+            ]),
+          );
         }
       }
 
@@ -283,6 +279,11 @@ export class NotebookController {
         return;
       }
       if (isPythonCell) {
+        const contextLines: LogLine[] = [
+          { type: "error", line: vscode.l10n.t("Execution failed.") },
+        ];
+        logs = logs.concat(contextLines);
+        appendExecutionLogFn(contextLines);
         execution.replaceOutput([
           new vscode.NotebookCellOutput([
             vscode.NotebookCellOutputItem.error(error),
@@ -348,6 +349,12 @@ export class NotebookController {
                 "Unable to retain the cell log. See the SAS Log for details.",
               ),
             );
+          } else if (this.isCellValidForLogRefresh(cell)) {
+            try {
+              this.onCellLogPersisted?.(cell, [...logs]);
+            } catch (error) {
+              console.error("Unable to refresh the retained cell log:", error);
+            }
           }
         }
       } finally {
@@ -359,6 +366,23 @@ export class NotebookController {
         }
         this._interrupted?.resolve();
       }
+    }
+  }
+
+  private isCellValidForLogRefresh(cell: vscode.NotebookCell): boolean {
+    try {
+      if (
+        !cell?.notebook ||
+        cell.notebook.isClosed ||
+        cell.index < 0 ||
+        typeof cell.notebook.cellAt !== "function"
+      ) {
+        return false;
+      }
+      return cell.notebook.cellAt(cell.index) === cell;
+    } catch (error) {
+      console.error("Unable to validate the retained cell log:", error);
+      return false;
     }
   }
 
@@ -376,28 +400,6 @@ export class NotebookController {
     execution.end(undefined, Date.now());
     interruption?.resolve();
     return true;
-  }
-
-  private appendRawOutput(
-    result: RunResult,
-    logs: LogLine[],
-    outputItems: vscode.NotebookCellOutputItem[],
-  ): void {
-    if (result.html5?.length) {
-      outputItems.push(
-        vscode.NotebookCellOutputItem.text(
-          result.html5,
-          "application/vnd.sas.ods.html5",
-        ),
-      );
-    }
-
-    outputItems.push(
-      vscode.NotebookCellOutputItem.json(
-        logs,
-        "application/vnd.sas.compute.log.lines",
-      ),
-    );
   }
 
   private _interrupt() {

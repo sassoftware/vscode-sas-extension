@@ -8,10 +8,12 @@ import type { LogLine } from "../../connection";
 
 export const SAS_LOG_METADATA_KEY = "sasExecutionLog";
 
+export const SUPPORTED_CELL_LANGUAGES = ["sas", "sql", "r", "python"];
+
 export function getStoredSasLog(
   cell: vscode.NotebookCell,
 ): LogLine[] | undefined {
-  if (!["sas", "sql", "r"].includes(cell.document.languageId)) {
+  if (!SUPPORTED_CELL_LANGUAGES.includes(cell.document.languageId)) {
     return undefined;
   }
   const logs = cell.metadata?.[SAS_LOG_METADATA_KEY];
@@ -63,7 +65,7 @@ export class NotebookSerializer implements vscode.NotebookSerializer {
         );
       }
       if (
-        ["sas", "sql", "r"].includes(item.language) &&
+        SUPPORTED_CELL_LANGUAGES.includes(item.language) &&
         Array.isArray(item.sasExecutionLog)
       ) {
         cell.metadata = {
@@ -95,7 +97,7 @@ export class NotebookSerializer implements vscode.NotebookSerializer {
         }));
       }
       if (
-        ["sas", "sql", "r"].includes(cell.languageId) &&
+        SUPPORTED_CELL_LANGUAGES.includes(cell.languageId) &&
         Array.isArray(cell.metadata?.[SAS_LOG_METADATA_KEY])
       ) {
         content.sasExecutionLog = cell.metadata[SAS_LOG_METADATA_KEY];

@@ -20,6 +20,9 @@ export interface PythonError {
 const PYTHON_PROMPT_REGEX = /^>>> ?$/;
 const UNHANDLED_PYTHON_EXCEPTION = "Unhandled Python exception";
 
+export const isUnhandledPythonException = (line: LogLine): boolean =>
+  line.type === "error" && line.line.includes(UNHANDLED_PYTHON_EXCEPTION);
+
 export interface PythonProcessedOutput {
   /** True when the Python interpreter itself raised an exception */
   isPythonError: boolean;
@@ -60,7 +63,7 @@ export function processPythonLog(
       continue;
     }
 
-    if (log.line.includes(UNHANDLED_PYTHON_EXCEPTION)) {
+    if (isUnhandledPythonException(log)) {
       isPythonError = true;
     } else {
       isSASError = true;

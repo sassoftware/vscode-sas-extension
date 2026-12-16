@@ -118,6 +118,8 @@ export const saveOutput = async (targetCell?: NotebookCell) => {
     }
   }
 
+  const hasLog = Boolean(storedLog?.length || logItem);
+
   const choices: Array<{
     label: string;
     outputType: "html" | "log";
@@ -130,7 +132,7 @@ export const saveOutput = async (targetCell?: NotebookCell) => {
     });
   }
 
-  if (storedLog?.length || logItem) {
+  if (hasLog) {
     choices.push({
       label: l10n.t("Save Log"),
       outputType: "log",
@@ -163,13 +165,18 @@ export const saveOutput = async (targetCell?: NotebookCell) => {
       fileName = `${path.basename(notebook.uri.path, ".sasnb")}_${l10n.t("output")}_${
         activeCell + 1
       }.html`;
-    } else if (
-      exportChoice.outputType === "log" &&
-      (storedLog?.length || logItem)
-    ) {
-      const logs: Array<{ line: string; type: string }> = storedLog?.length
-        ? storedLog
-        : JSON.parse(logItem.data.toString());
+    } else if (exportChoice.outputType === "log" && hasLog) {
+      let logs: Array<{ line: string; type: string }>;
+
+      if (storedLog?.length) {
+        logs = storedLog;
+      } else {
+        if (!logItem) {
+          throw new Error("Legacy log output is missing.");
+        }
+        logs = JSON.parse(logItem.data.toString());
+      }
+
       content = logs.map((log) => log.line).join("\n");
       fileExtension = "log";
       fileName = `${path.basename(notebook.uri.path, ".sasnb")}_${l10n.t("output")}_${

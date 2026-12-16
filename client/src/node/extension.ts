@@ -193,6 +193,7 @@ export function activate(context: ExtensionContext) {
   });
 
   let previousActiveProfile = profileConfig.getActiveProfileSnapshot();
+  const cellLog = new CellLog();
 
   context.subscriptions.push(
     commands.registerCommand("SAS.run", async () => {
@@ -288,8 +289,8 @@ export function activate(context: ExtensionContext) {
       "sas-notebook",
       new NotebookSerializer(),
     ),
-    new CellLog(),
-    new NotebookController(client),
+    cellLog,
+    new NotebookController(client, (cell, logs) => cellLog.refresh(cell, logs)),
     commands.registerCommand("SAS.notebook.new", newSASNotebook),
     commands.registerCommand("SAS.file.new", newSASFile),
     commands.registerCommand("SAS.notebook.export", () =>
