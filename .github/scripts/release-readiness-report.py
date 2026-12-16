@@ -5,6 +5,7 @@ import re
 import subprocess
 
 from datetime import date, datetime, time, timezone
+from functools import lru_cache
 
 from release_readiness_excel import generate_excel_report
 
@@ -44,6 +45,10 @@ def parse_version(value):
     )
 
 
+def format_version(version):
+    return ".".join(str(part) for part in version)
+
+
 def parse_timestamp(value):
     return datetime.fromisoformat(
         value.replace("Z", "+00:00")
@@ -76,6 +81,7 @@ def git(*args):
     ).strip()
 
 
+@lru_cache(maxsize=None)
 def is_ancestor(commit, reference):
     result = subprocess.run(
         [
@@ -95,16 +101,19 @@ def is_ancestor(commit, reference):
     return result.returncode == 0
 
 
+@lru_cache(maxsize=None)
 def get_commit_timestamp(reference):
     return parse_timestamp(
         git("show", "-s", "--format=%cI", reference)
     )
 
 
-# Automatically determine release boundaries.
+# Retrieve stable release tags from the target branch.
 
-def resolve_release_scope():
+def get_release_tags():
     tags = {}
+
+    target_reference = f"origin/{branch}"
 
     for tag in git("tag", "--list").splitlines():
         if not re.fullmatch(
@@ -113,19 +122,77 @@ def resolve_release_scope():
         ):
             continue
 
+        if not is_ancestor(tag, target_reference):
+            continue
+
         version = parse_version(tag)
         tags[version] = tag
 
+    if not tags:
+        raise ValueError(
+            f"No stable release tags found on '{branch}'."
+        )
+
+    return dict(sorted(tags.items()))
+
+
+release_tags = get_release_tags()
+
+
+# Validate the selected release version.
+#
+# Allow only existing released versions and the
+# next minor version after the latest release.
+
+latest_released_version = max(release_tags)
+
+latest_release_tag = release_tags[
+    latest_released_version
+]
+
+major, minor, patch = latest_released_version
+
+current_release_version = (
+    major,
+    minor + 1,
+    0
+)
+
+current_release_cycle = format_version(
+    current_release_version
+)
+
+if (
+    candidate_version not in release_tags
+    and candidate_version != current_release_version
+):
+    raise ValueError(
+        f"Invalid release milestone: {candidate}.\n"
+        f"Latest published release: {latest_release_tag}.\n"
+        f"Current release cycle: {current_release_cycle}.\n"
+        "Only current and previously published "
+        "releases are supported."
+    )
+
+print(f"Latest published release: {latest_release_tag}")
+print(f"Current release cycle: {current_release_cycle}")
+
+
+# Automatically determine release boundaries.
+
+def resolve_release_scope():
     target_reference = f"origin/{branch}"
 
-    current_tag = tags.get(candidate_version)
+    current_tag = release_tags.get(
+        candidate_version
+    )
 
     if current_tag:
         target_reference = current_tag
 
     previous_versions = [
         version
-        for version, tag in tags.items()
+        for version, tag in release_tags.items()
         if (
             version < candidate_version
             and is_ancestor(tag, target_reference)
@@ -138,7 +205,9 @@ def resolve_release_scope():
             f"for milestone '{candidate}'."
         )
 
-    previous_tag = tags[max(previous_versions)]
+    previous_tag = release_tags[
+        max(previous_versions)
+    ]
 
     start_timestamp = get_commit_timestamp(
         previous_tag
@@ -206,6 +275,35 @@ print(f"Current release: {current_tag or 'Upcoming'}")
 print(f"Start date: {start_date}")
 print(f"End date: {end_date}")
 print(f"Target branch: {branch}")
+
+
+# Identify the first applicable previous release
+# containing a PR merge commit.
+
+@lru_cache(maxsize=None)
+def find_previous_release(merge_commit_oid):
+    if not merge_commit_oid:
+        return None
+
+    for version, tag in release_tags.items():
+        if version >= candidate_version:
+            break
+
+        # Exclude release references outside the
+        # selected release's ancestry.
+        if not is_ancestor(
+            tag,
+            scope["target_reference"]
+        ):
+            continue
+
+        if is_ancestor(
+            merge_commit_oid,
+            tag
+        ):
+            return tag
+
+    return None
 
 
 # GitHub GraphQL API helpers.
@@ -278,6 +376,42 @@ def is_completed_issue(issue):
     )
 
 
+def is_bot_pr(pr):
+    author = pr.get("author") or {}
+    author_login = author.get("login", "").lower()
+
+    return (
+        author.get("__typename") == "Bot"
+        or author_login.endswith("[bot]")
+        or author_login == "dependabot"
+    )
+
+
+def get_merge_commit_oid(pr):
+    merge_commit = pr.get("mergeCommit") or {}
+
+    return merge_commit.get("oid")
+
+
+def is_in_release_scope(pr):
+    if not pr.get("mergedAt"):
+        return False
+
+    merge_commit_oid = get_merge_commit_oid(pr)
+
+    if not merge_commit_oid:
+        return False
+
+    if merge_commit_oid not in release_commits:
+        return False
+
+    if requested_end_date or not historical_release:
+        if parse_timestamp(pr["mergedAt"]) > end_timestamp:
+            return False
+
+    return True
+
+
 # GraphQL query definitions.
 
 ISSUE_FIELDS = """
@@ -290,6 +424,27 @@ ISSUE_FIELDS = """
     closedAt
     milestone {
         title
+    }
+    repository {
+        nameWithOwner
+    }
+"""
+
+
+PR_FIELDS = """
+    number
+    title
+    url
+    body
+    mergedAt
+    updatedAt
+    baseRefName
+    mergeCommit {
+        oid
+    }
+    author {
+        login
+        __typename
     }
     repository {
         nameWithOwner
@@ -316,18 +471,7 @@ query(
             }
         ) {
             nodes {
-                number
-                title
-                url
-                mergedAt
-                updatedAt
-                mergeCommit {
-                    oid
-                }
-                author {
-                    login
-                    __typename
-                }
+""" + PR_FIELDS + """
             }
             pageInfo {
                 hasNextPage
@@ -450,6 +594,34 @@ query(
 """
 
 
+# Search merged PR descriptions for issue references.
+# Results are verified before being included.
+
+ASSOCIATED_PRS_SEARCH_QUERY = """
+query(
+    $search: String!,
+    $cursor: String
+) {
+    search(
+        query: $search,
+        type: ISSUE,
+        first: 100,
+        after: $cursor
+    ) {
+        nodes {
+            ... on PullRequest {
+""" + PR_FIELDS + """
+            }
+        }
+        pageInfo {
+            hasNextPage
+            endCursor
+        }
+    }
+}
+"""
+
+
 # Validate that the release milestone exists.
 
 milestones = list(paginate(
@@ -474,11 +646,35 @@ if not candidate_milestone:
     )
 
 
+# Cache linked issue lookups so that the same PR
+# is not queried repeatedly.
+
+@lru_cache(maxsize=None)
+def get_linked_issues(pr_number):
+    return list(paginate(
+        LINKED_ISSUES_QUERY,
+        lambda data: data["repository"]["pullRequest"][
+            "closingIssuesReferences"
+        ],
+        owner=owner,
+        repo=repo,
+        number=pr_number
+    ))
+
+
 # Collect merged PRs and linked issues.
 
 merged_prs = []
 linked_issues = {}
+
+# Only associations within the selected release.
+# Used for existing release validation and counting.
 issue_prs = {}
+
+# Associations displayed in the report.
+# Includes verified PRs from previous releases.
+all_issue_prs = {}
+
 pr_issues = {}
 unlinked_prs = []
 completed_issues = {}
@@ -492,11 +688,7 @@ for pr in paginate(
     repo=repo,
     branch=branch
 ):
-    if parse_timestamp(pr["updatedAt"]) < start_timestamp:
-        break
-
-    merge_commit = pr.get("mergeCommit") or {}
-    merge_commit_oid = merge_commit.get("oid")
+    merge_commit_oid = get_merge_commit_oid(pr)
 
     if not merge_commit_oid:
         if in_date_range(pr["mergedAt"]):
@@ -507,44 +699,21 @@ for pr in paginate(
 
         continue
 
-    if merge_commit_oid not in release_commits:
+    if not is_in_release_scope(pr):
         continue
 
-    # Apply the optional end-date cutoff.
-    # For historical releases without an override,
-    # Git commit membership determines the scope.
-    if requested_end_date or not historical_release:
-        if parse_timestamp(pr["mergedAt"]) > end_timestamp:
-            continue
-
-    # Ignore PRs opened by bots, including Dependabot.
-    author = pr.get("author") or {}
-    author_login = author.get("login", "").lower()
-
-    if (
-        author.get("__typename") == "Bot"
-        or author_login.endswith("[bot]")
-        or author_login == "dependabot"
-    ):
+    if is_bot_pr(pr):
         continue
 
     merged_prs.append(pr)
 
-    issues = list(paginate(
-        LINKED_ISSUES_QUERY,
-        lambda data: data["repository"]["pullRequest"][
-            "closingIssuesReferences"
-        ],
-        owner=owner,
-        repo=repo,
-        number=pr["number"]
-    ))
+    issues = get_linked_issues(
+        pr["number"]
+    )
 
     # Retain all linked references for PR details.
     pr_issues[pr["number"]] = issues
 
-    # A PR with an external linked issue is still
-    # considered a PR with a linked issue.
     if not issues:
         unlinked_prs.append(pr)
 
@@ -682,6 +851,256 @@ for issue in all_issues.values():
         open_linked_issues.append(issue)
 
 
+# Historical associated PR discovery.
+#
+# Historical associations are used for display only.
+# They do not affect existing release counts.
+
+
+# Recognize explicit GitHub issue-closing references,
+# including:
+#
+# Fixes #1200
+# Closes #1200
+# Resolves #1200
+# Fixes owner/repository#1200
+# Fixes https://github.com/owner/repository/issues/1200
+
+def has_explicit_issue_reference(pr, issue_number):
+    body = pr.get("body") or ""
+
+    # Ignore fenced code, inline code and HTML comments.
+    body = re.sub(
+        r"```.*?```|~~~.*?~~~|<!--.*?-->",
+        "",
+        body,
+        flags=re.DOTALL
+    )
+
+    body = re.sub(
+        r"`[^`\n]*`",
+        "",
+        body
+    )
+
+    repository_pattern = re.escape(repository)
+
+    reference_pattern = (
+        rf"(?:"
+        rf"#{issue_number}"
+        rf"|{repository_pattern}#{issue_number}"
+        rf"|https://github\.com/"
+        rf"{repository_pattern}/issues/{issue_number}"
+        rf")(?![\w/])"
+    )
+
+    pattern = (
+        rf"\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)"
+        rf"\s*:?\s*{reference_pattern}"
+    )
+
+    return bool(
+        re.search(
+            pattern,
+            body,
+            flags=re.IGNORECASE
+        )
+    )
+
+
+def has_verified_issue_association(pr, issue):
+    # Prefer GitHub's explicit closing-issue relationship.
+    linked = get_linked_issues(
+        pr["number"]
+    )
+
+    if any(
+        linked_issue["id"] == issue["id"]
+        for linked_issue in linked
+    ):
+        return True
+
+    # Fall back to explicit closing references
+    # in the PR description.
+    return has_explicit_issue_reference(
+        pr,
+        issue["number"]
+    )
+
+
+def get_pr_display_label(pr, release_tag=None):
+    label = f"#{pr['number']}"
+
+    if release_tag:
+        label += f" (Released in {release_tag})"
+
+    return label
+
+
+def create_display_pr(pr, release_tag=None):
+    return {
+        **pr,
+        "release_tag": release_tag,
+        "display_label": get_pr_display_label(
+            pr,
+            release_tag
+        )
+    }
+
+
+# Retrieve merged PR candidates for an issue.
+# Exclude PRs after the selected cutoff.
+
+def find_associated_pr_candidates(issue):
+    search = (
+        f"repo:{repository} "
+        f"is:pr "
+        f"is:merged "
+        f"base:{branch} "
+        f"in:body "
+        f"\"{issue['number']}\""
+    )
+
+    for pr in paginate(
+        ASSOCIATED_PRS_SEARCH_QUERY,
+        lambda data: data["search"],
+        search=search
+    ):
+        if not pr:
+            continue
+
+        if pr["repository"]["nameWithOwner"] != repository:
+            continue
+
+        if pr.get("baseRefName") != branch:
+            continue
+
+        if not pr.get("mergedAt"):
+            continue
+
+        if parse_timestamp(pr["mergedAt"]) > end_timestamp:
+            continue
+
+        if is_bot_pr(pr):
+            continue
+
+        if not get_merge_commit_oid(pr):
+            continue
+
+        yield pr
+
+
+def collect_associated_prs(issue):
+    issue_id = issue["id"]
+
+    associations = {}
+
+    # Retain all known in-scope PRs.
+    for pr in issue_prs.get(
+        issue_id,
+        []
+    ):
+        associations[pr["number"]] = create_display_pr(pr)
+
+    # Search for additional associated PRs.
+    for pr in find_associated_pr_candidates(issue):
+        pr_number = pr["number"]
+
+        if pr_number in associations:
+            continue
+
+        merge_commit_oid = get_merge_commit_oid(pr)
+
+        # Determine whether this PR is within the
+        # selected release or a previous release.
+        if is_in_release_scope(pr):
+            release_tag = None
+
+        else:
+            release_tag = find_previous_release(
+                merge_commit_oid
+            )
+
+            # Ignore subsequent releases and PRs
+            # that cannot be assigned to a previous release.
+            if not release_tag:
+                continue
+
+        if not has_verified_issue_association(
+            pr,
+            issue
+        ):
+            continue
+
+        associations[pr_number] = create_display_pr(
+            pr,
+            release_tag
+        )
+
+    # Display current release PRs first,
+    # followed by previous release PRs.
+    return sorted(
+        associations.values(),
+        key=lambda pr: (
+            pr["release_tag"] is not None,
+            pr["mergedAt"],
+            pr["number"]
+        )
+    )
+
+
+# Collect unique issues requiring displayed PR associations.
+
+display_issues = {
+    **all_issues,
+    **{
+        issue["id"]: issue
+        for issue in open_milestone_issues
+    }
+}
+
+
+print(
+    f"Retrieving associated PRs for "
+    f"{len(display_issues)} issues..."
+)
+
+historical_association_count = 0
+
+for issue_id, issue in display_issues.items():
+    associated_prs = collect_associated_prs(
+        issue
+    )
+
+    all_issue_prs[issue_id] = associated_prs
+
+    previous_release_prs = [
+        pr
+        for pr in associated_prs
+        if pr["release_tag"]
+    ]
+
+    historical_association_count += len(
+        previous_release_prs
+    )
+
+    if previous_release_prs:
+        references = ", ".join(
+            pr["display_label"]
+            for pr in previous_release_prs
+        )
+
+        print(
+            f"Issue #{issue['number']}: "
+            f"{references}"
+        )
+
+
+print(
+    f"Found {historical_association_count} "
+    "previous-release PR associations."
+)
+
 print(f"Total merged PRs: {len(merged_prs)}")
 print(f"Total completed issues: {len(all_completed_issues)}")
 print(f"Total tracked issues: {len(all_issues)}")
@@ -691,7 +1110,12 @@ print(f"Open issues linked to merged PRs: {len(open_linked_issues)}")
 # Markdown report helpers.
 
 def link(item):
-    return f"[#{item['number']}]({item['url']})"
+    label = item.get(
+        "display_label",
+        f"#{item['number']}"
+    )
+
+    return f"[{label}]({item['url']})"
 
 
 def safe_text(value):
@@ -722,7 +1146,7 @@ def issue_table(issues):
     for issue in sorted_issues(issues):
         prs = ", ".join(
             link(pr)
-            for pr in issue_prs.get(
+            for pr in all_issue_prs.get(
                 issue["id"],
                 []
             )
@@ -826,8 +1250,8 @@ metadata = {
 
 
 # Release overview.
-# Use consistent terminology for both historical
-# and upcoming releases.
+#
+# Historical associated PRs do not affect these counts.
 
 overview = {
     "Total Merged PRs": len(merged_prs),
@@ -894,9 +1318,12 @@ for name, count in overview.items():
 
 report.extend([
     "",
-    "> All counts are scoped to the selected release period. "
-    "Completed issues are issues currently closed "
-    "with the reason Completed.",
+    "> Release Overview counts are scoped to the selected "
+    "release period. Completed issues are issues currently "
+    "closed with the reason Completed.",
+    "",
+    "> Associated PRs from previous releases are displayed "
+    "for reference only and do not affect the release counts.",
     ""
 ])
 
@@ -1026,6 +1453,11 @@ add_collapsible_section(
 
 
 # Generate the Excel report.
+#
+# Pass the complete display mapping to Excel,
+# including PRs from previous releases.
+#
+# The function signature remains unchanged.
 
 print("Generating Excel report...")
 
@@ -1042,7 +1474,7 @@ generate_excel_report(
     open_linked_issues=open_linked_issues,
     open_milestone_issues=open_milestone_issues,
     completed_issues=list(completed_issues.values()),
-    issue_prs=issue_prs,
+    issue_prs=all_issue_prs,
     pr_issues=pr_issues
 )
 

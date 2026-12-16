@@ -107,8 +107,6 @@ def add_hyperlink(cell, url):
 
 def auto_size_columns(worksheet):
     for column in worksheet.columns:
-        maximum_length = 0
-
         column_letter = get_column_letter(
             column[0].column
         )
@@ -129,22 +127,30 @@ def auto_size_columns(worksheet):
 
             continue
 
+        maximum_length = max(
+            (
+                len(str(cell.value))
+                for cell in column
+                if cell.value is not None
+            ),
+            default=0
+        )
+
+        # Reference columns may contain release information,
+        # such as "#1951 (Released in v1.21.0)".
+        # Adjust their widths according to the actual content.
         if isinstance(header, str) and (
             header.startswith("Associated PR ")
             or header.startswith("Linked Issue ")
         ):
             worksheet.column_dimensions[
                 column_letter
-            ].width = 19
+            ].width = min(
+                max(maximum_length + 4, 19),
+                45
+            )
 
             continue
-
-        for cell in column:
-            if cell.value is not None:
-                maximum_length = max(
-                    maximum_length,
-                    len(str(cell.value))
-                )
 
         worksheet.column_dimensions[
             column_letter
@@ -221,8 +227,22 @@ def create_reference_headers(prefix, count):
 
 
 def create_reference_values(references, count):
+    # Use the display label when available.
+    #
+    # Current release:
+    #   #2101
+    #
+    # Previous release:
+    #   #1951 (Released in v1.21.0)
+    #
+    # Regular issue references continue to display
+    # only their issue number.
+
     values = [
-        f"#{reference['number']}"
+        reference.get(
+            "display_label",
+            f"#{reference['number']}"
+        )
         for reference in references
     ]
 
@@ -509,12 +529,17 @@ def create_issue_sheet(
         issues,
         key=lambda item: item["number"]
     ):
+        # Display PRs from the selected release first,
+        # followed by PRs from previous releases.
         associated_prs = sorted(
             issue_prs.get(
                 issue["id"],
                 []
             ),
-            key=lambda item: item["number"]
+            key=lambda item: (
+                bool(item.get("release_tag")),
+                item["number"]
+            )
         )
 
         milestone = issue.get("milestone")
@@ -555,6 +580,8 @@ def create_issue_sheet(
         )
 
         # Add an individual hyperlink for each associated PR.
+        # The entire display label remains clickable,
+        # including previous release information.
         add_reference_hyperlinks(
             worksheet,
             row,
