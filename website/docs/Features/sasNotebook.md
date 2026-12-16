@@ -30,7 +30,7 @@ By default, Python notebook cells display the raw output produced during executi
 
 To enable the `SAS.notebook.cleanOutput` setting, open the SAS extension setting and select `SAS > Notebook: Clean Output`. The setting is disabled by default.
 
-You can also enable the setting by adding the following code to your setting.json file.
+You can also enable the setting by adding the following code to your settings.json file.
 
 ```json
 {
