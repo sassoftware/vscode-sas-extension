@@ -20,6 +20,13 @@ information on using pull requests.
 
 Please make sure your submission passed the `lint`, `format:check` and `test` tasks clean.
 
+### Creating a pull request title
+
+We want to ensure a consistent CHANGELOG for every release. Which means the title of your PR, often the first line of your commit message, should follow these general guidelines:
+
+- Begin with one of the approved prefixes: `feat:`, `fix:`, `chore:`, `doc:`, `revert:`
+- Effectively describe the nature of the code change
+
 ### Creating a pull request description
 
 There are two parts to a pull request description: Summary and Testing.
