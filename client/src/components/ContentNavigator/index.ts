@@ -552,6 +552,7 @@ class ContentNavigator implements SubscriptionProvider {
 
   private async openDataset(
     item: ContentItem,
+    localPath?: string,
     onClose?: () => Promise<void>,
   ): Promise<void> {
     try {
@@ -576,7 +577,9 @@ class ContentNavigator implements SubscriptionProvider {
         throw new Error(l10n.t("Unable to determine the dataset folder."));
       }
 
-      const openViewerUid = this.openDatasetViewers.get(normalizedPath);
+      // used specifically for openDatasetViewers
+      const openDatasetPath = localPath ?? normalizedPath;
+      const openViewerUid = this.openDatasetViewers.get(openDatasetPath);
       if (
         openViewerUid &&
         (await commands.executeCommand<boolean>(
@@ -586,7 +589,7 @@ class ContentNavigator implements SubscriptionProvider {
       ) {
         return;
       }
-      this.openDatasetViewers.delete(normalizedPath);
+      this.openDatasetViewers.delete(openDatasetPath);
 
       const folderPath =
         separator === 0 ? "/" : normalizedPath.slice(0, separator);
@@ -614,7 +617,7 @@ class ContentNavigator implements SubscriptionProvider {
         );
       }
 
-      this.openDatasetViewers.set(normalizedPath, table.uid);
+      this.openDatasetViewers.set(openDatasetPath, table.uid);
       await commands.executeCommand(
         "SAS.viewTable",
         table,
@@ -623,8 +626,8 @@ class ContentNavigator implements SubscriptionProvider {
         {
           fileName: item.name,
           onClose: async () => {
-            if (this.openDatasetViewers.get(normalizedPath) === table.uid) {
-              this.openDatasetViewers.delete(normalizedPath);
+            if (this.openDatasetViewers.get(openDatasetPath) === table.uid) {
+              this.openDatasetViewers.delete(openDatasetPath);
             }
             await library.delete();
             await onClose?.();
@@ -660,13 +663,11 @@ class ContentNavigator implements SubscriptionProvider {
     };
 
     try {
-      const uriPath = uri.path.split("/");
-      const fileName = uriPath.pop() || "";
-      const folderName = uriPath.pop() || "";
-      const tmpFolderName = `local-table-${folderName}-${fileName.split(".")[0]}`;
+      const localPath = uri.path;
+      const fileName = localPath.split("/").pop() || "";
+      const tmpFolderName = `local-table-${Date.now()}`;
 
-      const tmpUri = `/tmp/${tmpFolderName}/${fileName}`;
-      const openViewerUid = this.openDatasetViewers.get(tmpUri);
+      const openViewerUid = this.openDatasetViewers.get(localPath);
       if (
         openViewerUid &&
         (await commands.executeCommand<boolean>(
@@ -676,7 +677,7 @@ class ContentNavigator implements SubscriptionProvider {
       ) {
         return;
       }
-      this.openDatasetViewers.delete(tmpUri);
+      this.openDatasetViewers.delete(localPath);
 
       const item = await window.withProgress(
         {
@@ -725,7 +726,7 @@ class ContentNavigator implements SubscriptionProvider {
         },
       );
 
-      await this.openDataset(item, cleanUpUpload);
+      await this.openDataset(item, localPath, cleanUpUpload);
     } catch (error) {
       await cleanUpUpload();
       this.showOpenDatasetError(error);
