@@ -45,8 +45,12 @@ describe("ITC connection", () => {
     killStub = sandbox.stub();
 
     spawnStub.returns({
-      stdout: { on: stdoutStub, write: stdoutWriteStub },
-      stderr: { on: stderrStub },
+      stdout: {
+        on: stdoutStub,
+        write: stdoutWriteStub,
+        removeListener: sandbox.stub(),
+      },
+      stderr: { on: stderrStub, removeListener: sandbox.stub() },
       stdin: { write: stdinStub, end: endStub },
       on: sandbox.stub(),
       kill: killStub,
