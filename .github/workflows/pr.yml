@@ -9,7 +9,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pr-title:
+    name: Check PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate PR title prefix
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ ! "$PR_TITLE" =~ ^(fix|feat|chore|doc|revert): ]]; then
+            echo "::error title=Invalid PR title::PR title must start with one of: fix:, feat:, chore:, doc:, revert: (got: \"$PR_TITLE\"). After fixing the title, rebase and force-push the branch to re-run this check (re-running the job from the Actions UI will still use the old title)."
+            exit 1
+          fi
+          echo "PR title OK: $PR_TITLE"
+
   build:
+    needs: pr-title
     runs-on: ubuntu-latest
     outputs:
       vsix-url: ${{ steps.upload-vsix.outputs.artifact-url }}
