@@ -122,7 +122,10 @@ export const ManageColumns: React.FC<ManageColumnsProps> = ({
 }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const selectionAnchor = useRef<{ hidden?: string; displayed?: string }>({});
+  const [selectionAnchor, setSelectionAnchor] = useState<{
+    hidden?: string;
+    displayed?: string;
+  }>({});
 
   const [hiddenActiveId, setHiddenActiveId] = useState<string>();
   const [displayedActiveId, setDisplayedActiveId] = useState<string>();
@@ -258,7 +261,7 @@ export const ManageColumns: React.FC<ManageColumnsProps> = ({
     event: React.MouseEvent | React.KeyboardEvent,
   ) => {
     const panel = hidden ? "hidden" : "displayed";
-    const anchor = selectionAnchor.current[panel];
+    const anchor = selectionAnchor[panel];
 
     if (event.shiftKey && anchor) {
       const start = items.findIndex((item) => getColumnId(item) === anchor);
@@ -290,7 +293,10 @@ export const ManageColumns: React.FC<ManageColumnsProps> = ({
       newSelected.add(name);
     }
 
-    selectionAnchor.current[panel] = name;
+    setSelectionAnchor((previous) => ({
+      ...previous,
+      [panel]: name,
+    }));
     setSelectedItems(newSelected);
   };
 
@@ -398,13 +404,13 @@ export const ManageColumns: React.FC<ManageColumnsProps> = ({
   const reset = () => {
     setTempColumnState(getManageableColumns(columnState));
     setSelectedItems(new Set());
-    selectionAnchor.current = {};
+    setSelectionAnchor({});
   };
 
   const applyStateChange = (state: ColumnState[]) => {
     setTempColumnState(state);
     setSelectedItems(new Set());
-    selectionAnchor.current = {};
+    setSelectionAnchor({});
   };
 
   const visibilityActions: ToolbarAction[] = [
@@ -538,13 +544,13 @@ export const ManageColumns: React.FC<ManageColumnsProps> = ({
             onChange={(value) => {
               setFilterHidden(value);
               setSelectedItems(new Set());
-              selectionAnchor.current = {};
+              setSelectionAnchor({});
             }}
             onClear={() => {
               setFilterHidden("");
               setHiddenActiveId(undefined);
               setSelectedItems(new Set());
-              selectionAnchor.current = {};
+              setSelectionAnchor({});
             }}
           >
             {renderColumnList(filteredHidden, true)}
@@ -593,13 +599,13 @@ export const ManageColumns: React.FC<ManageColumnsProps> = ({
             onChange={(value) => {
               setFilterDisplayed(value);
               setSelectedItems(new Set());
-              selectionAnchor.current = {};
+              setSelectionAnchor({});
             }}
             onClear={() => {
               setFilterDisplayed("");
               setDisplayedActiveId(undefined);
               setSelectedItems(new Set());
-              selectionAnchor.current = {};
+              setSelectionAnchor({});
             }}
           >
             {renderColumnList(filteredDisplayed, false)}
