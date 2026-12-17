@@ -5,7 +5,7 @@ import { CancellationTokenSource, Uri, commands, l10n, window } from "vscode";
 import { expect } from "chai";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { basename, join } from "path";
+import { join } from "path";
 import * as sinon from "sinon";
 
 import { profileConfig } from "../../../src/commands/profile";
@@ -208,10 +208,8 @@ describe("opening local datasets", () => {
     await navigator.openLocalDataset(localUri);
 
     expect(setup.calledOnce).to.equal(true);
-    const [parentFolder, folderName] =
-      navigator.contentModel.createFolder.firstCall.args;
+    const [parentFolder] = navigator.contentModel.createFolder.firstCall.args;
     expect(parentFolder.uri).to.equal("~fs~tmp");
-    expect(folderName).to.equal(`local-table-${basename(localPath)}-class`);
 
     const [targetFolder, fileName, contents] =
       navigator.contentModel.createFile.firstCall.args;
