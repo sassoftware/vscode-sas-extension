@@ -2354,11 +2354,38 @@ export class CompletionProvider {
       return items;
     }
 
-    const text = this._buildRelevantTextWindow(position);
-    const scopes = [""];
+    let text = "";
+    let cursorOffset = position.character;
+    for (let line = 0; line < this.model.getLineCount(); line++) {
+      const lineText = this.model.getLine(line);
+      if (line < position.line) {
+        cursorOffset += lineText.length + 1;
+      }
+      const syntax = this.syntaxProvider.getSyntax(line) || [];
+      let start = 0;
+      for (let index = 0; index < syntax.length; index++) {
+        if (
+          syntax[index].style !== "comment" &&
+          syntax[index].style !== "macro-comment"
+        ) {
+          continue;
+        }
+        const from = syntax[index].start;
+        const to = syntax[index + 1]?.start ?? lineText.length;
+        text += lineText.substring(start, from) + " ".repeat(to - from);
+        start = to;
+      }
+      text += lineText.substring(start) + "\n";
+    }
+
+    const scopes = [{ text: "" }];
+    let cursorScope: { text: string } | undefined;
     let quote: "'" | '"' | undefined;
 
     for (let i = 0; i < text.length; i++) {
+      if (i === cursorOffset) {
+        cursorScope = scopes[scopes.length - 1];
+      }
       const char = text[i];
       if (quote) {
         if (char === quote) {
@@ -2368,35 +2395,48 @@ export class CompletionProvider {
             quote = undefined;
           }
         }
-        scopes[scopes.length - 1] += " ";
+        scopes[scopes.length - 1].text += " ";
       } else if (char === "'" || char === '"') {
         quote = char;
-        scopes[scopes.length - 1] += " ";
+        scopes[scopes.length - 1].text += "0";
       } else if (char === "(") {
-        scopes[scopes.length - 1] += " ";
-        scopes.push("");
+        scopes[scopes.length - 1].text += "0";
+        scopes.push({ text: "" });
       } else if (char === ")") {
         if (scopes.length > 1) {
           scopes.pop();
         }
-        scopes[scopes.length - 1] += " ";
+        scopes[scopes.length - 1].text += " ";
       } else if (char === ";") {
-        scopes.splice(0, scopes.length, "");
+        if (cursorScope) {
+          break;
+        }
+        scopes.splice(0, scopes.length, { text: "" });
       } else {
-        scopes[scopes.length - 1] += char;
+        scopes[scopes.length - 1].text += char;
       }
     }
 
     const selectedOptions = new Set<string>();
-    const assignments = /([A-Za-z_][\w.]*)\s*=/g;
-    let match;
-    while ((match = assignments.exec(scopes[scopes.length - 1])) !== null) {
-      selectedOptions.add(match[1].toUpperCase());
+    const standaloneOptions = new Set<string>();
+    const tokens =
+      (cursorScope?.text || "").match(/[%&]?[A-Za-z_][\w.]*|\S/g) || [];
+    for (let index = 0; index < tokens.length; index++) {
+      const token = tokens[index];
+      if (/^[A-Za-z_]/.test(token) && tokens[index - 1] !== "=") {
+        const options =
+          tokens[index + 1] === "=" ? selectedOptions : standaloneOptions;
+        options.add(token.toUpperCase());
+      }
     }
 
     return items.filter((item) => {
       const name = typeof item === "string" ? item : item.name;
-      return !selectedOptions.has(name.replace(/=$/, "").toUpperCase());
+      const identifier = name.replace(/=$/, "").toUpperCase();
+      return (
+        !selectedOptions.has(identifier) &&
+        (name.endsWith("=") || !standaloneOptions.has(identifier))
+      );
     });
   }
 

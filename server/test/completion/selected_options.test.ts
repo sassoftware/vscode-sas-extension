@@ -8,7 +8,103 @@ import { describe, it } from "mocha";
 import { LanguageServiceProvider } from "../../src/sas/LanguageServiceProvider";
 
 describe("Selected option completions", () => {
+  const statementCases = [
+    {
+      name: "hides standalone options before a partial option",
+      text: "proc sort data=sashelp.class NoDupKey nod|",
+      hidden: ["DATA=", "NODUPKEY"],
+    },
+    {
+      name: "hides assignments after the cursor",
+      text: "proc sort |data=sashelp.class out=work.a;",
+      hidden: ["DATA=", "OUT="],
+    },
+    {
+      name: "hides standalone options after the cursor across lines",
+      text: "proc sort |data=sashelp.class\n nodupkey;",
+      hidden: ["DATA=", "NODUPKEY"],
+    },
+    {
+      name: "does not hide options from neighboring statements",
+      text: "proc sort nodupkey;\nproc sort |;\nproc sort data=a out=b;",
+      hidden: [],
+    },
+    {
+      name: "does not treat option values or quoted text as standalone options",
+      text: 'proc sort data=nodupkey label="out=work.a; nodupkey" |;',
+      hidden: ["DATA="],
+    },
+    {
+      name: "does not treat comments as standalone options",
+      text: "proc sort /* nodupkey; out=work.a */ |;",
+      hidden: [],
+    },
+    {
+      name: "keeps an assignment option available while typing its name",
+      text: "proc sort data|;",
+      hidden: [],
+    },
+    {
+      name: "keeps standalone options available after quoted and grouped values",
+      text: 'proc sort label="value" nodupkey other=(value) |;',
+      hidden: ["NODUPKEY", "OTHER="],
+    },
+  ];
+
+  for (const testCase of statementCases) {
+    it(testCase.name, async () => {
+      const offset = testCase.text.indexOf("|");
+      const document = TextDocument.create(
+        "selected_statement_options.sas",
+        "sas",
+        1,
+        testCase.text.replace("|", ""),
+      );
+      const languageServer = new LanguageServiceProvider(document);
+      const options = ["DATA=", "OUT=", "NODUPKEY", "OTHER="];
+      languageServer.syntaxProvider.lexer.syntaxDb.getProcedureOptions = (
+        _procName,
+        callback,
+      ) => {
+        callback(options);
+        return undefined;
+      };
+
+      const completion =
+        await languageServer.completionProvider.getCompleteItems({
+          textDocument: { uri: document.uri },
+          position: document.positionAt(offset),
+        });
+      assert.isDefined(completion);
+      const labels = (completion?.items || []).map((item) =>
+        String(item.label).toUpperCase(),
+      );
+      assert.sameMembers(
+        labels,
+        options.filter((option) => !testCase.hidden.includes(option)),
+      );
+    });
+  }
+
   const groupCases = [
+    {
+      name: "hides assignments after the cursor in the current group",
+      statement: "datalabelattrs=(|color=red) markerattrs=(size=10);",
+      available: ["SIZE="],
+      hidden: ["COLOR="],
+    },
+    {
+      name: "hides standalone options after the cursor only in the current group",
+      statement: "datalabelattrs=(|filled) markerattrs=(color=red);",
+      available: ["COLOR="],
+      hidden: ["FILLED"],
+    },
+    {
+      name: "hides parent assignments after the cursor without leaking child options",
+      statement: "|markerattrs=(color=red) datalabelattrs=(size=10);",
+      available: ["COLOR=", "SIZE="],
+      hidden: ["MARKERATTRS=", "DATALABELATTRS="],
+    },
     {
       name: "keeps COLOR available in a sibling option group",
       statement: "markerattrs=(color=red) datalabelattrs=( ",
@@ -61,7 +157,7 @@ describe("Selected option completions", () => {
         "selected_group_options.sas",
         "sas",
         1,
-        text,
+        text.replace("|", ""),
       );
       const languageServer = new LanguageServiceProvider(document);
       const options = [
@@ -70,6 +166,7 @@ describe("Selected option completions", () => {
         "LABEL=",
         "MARKERATTRS=",
         "DATALABELATTRS=",
+        "FILLED",
       ];
       const syntaxDb = languageServer.syntaxProvider.lexer.syntaxDb;
       syntaxDb.getProcedureStatementSubOptions = (
@@ -93,7 +190,9 @@ describe("Selected option completions", () => {
       const completion =
         await languageServer.completionProvider.getCompleteItems({
           textDocument: { uri: document.uri },
-          position: document.positionAt(text.length),
+          position: document.positionAt(
+            text.includes("|") ? text.indexOf("|") : text.length,
+          ),
         });
       assert.isDefined(completion);
       const labels = (completion?.items || []).map((item) =>
