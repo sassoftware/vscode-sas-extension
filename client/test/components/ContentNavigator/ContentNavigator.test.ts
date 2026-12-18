@@ -146,6 +146,7 @@ describe("opening local datasets", () => {
 
   let localPath: string;
   let localUri: Uri;
+  let tmpFolder: ContentItem;
   let uploadFolder: ContentItem;
   let uploadedFile: ContentItem;
   let setup: sinon.SinonStub;
@@ -177,6 +178,7 @@ describe("opening local datasets", () => {
     localPath = mkdtempSync(join(tmpdir(), "sas-local-dataset-"));
     writeFileSync(join(localPath, "class.sas7bdat"), Buffer.from([1, 2, 3]));
     localUri = Uri.file(join(localPath, "class.sas7bdat"));
+    tmpFolder = { ...createItem("tmp"), uri: "~fs~tmp" };
     uploadFolder = {
       ...createItem("vscode-sas-123"),
       uri: "~fs~tmp~fs~vscode-sas-123",
@@ -188,6 +190,7 @@ describe("opening local datasets", () => {
     setup = sinon.stub().resolves();
     navigator.contentModel = {
       getAdapter: sinon.stub().returns({ setup }),
+      getTemporaryFolder: sinon.stub().resolves(tmpFolder),
       createFolder: sinon.stub().resolves(uploadFolder),
       createFile: sinon.stub().resolves(uploadedFile),
       delete: sinon.stub().resolves(true),
@@ -208,8 +211,9 @@ describe("opening local datasets", () => {
     await navigator.openLocalDataset(localUri);
 
     expect(setup.calledOnce).to.equal(true);
+    expect(navigator.contentModel.getTemporaryFolder.calledOnce).to.equal(true);
     const [parentFolder] = navigator.contentModel.createFolder.firstCall.args;
-    expect(parentFolder.uri).to.equal("~fs~tmp");
+    expect(parentFolder).to.equal(tmpFolder);
 
     const [targetFolder, fileName, contents] =
       navigator.contentModel.createFile.firstCall.args;

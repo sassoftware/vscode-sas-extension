@@ -560,6 +560,12 @@ class ContentNavigator implements SubscriptionProvider {
         profileConfig.getActiveProfile(),
       );
 
+      if (this.sourceType !== ContentSourceType.SASServer) {
+        throw new Error(
+          l10n.t("Opening dataset files requires SAS Server navigation"),
+        );
+      }
+
       const itemPath = await this.contentDataProvider.getPathOfItem(item);
       const normalizedPath = itemPath?.replace(/\\/g, "/");
       const separator = normalizedPath?.lastIndexOf("/") ?? -1;
@@ -684,13 +690,10 @@ class ContentNavigator implements SubscriptionProvider {
 
           // A unique folder keeps the original file name (and therefore the
           // table name) while avoiding collisions with other files in /tmp.
-          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-          const tmpFolder = { uri: "~fs~tmp" } as ContentItem;
-
-          uploadFolder = await this.contentModel.createFolder(
-            tmpFolder,
-            tmpFolderName,
-          );
+          const tmpFolder = await this.contentModel.getTemporaryFolder();
+          uploadFolder = tmpFolder
+            ? await this.contentModel.createFolder(tmpFolder, tmpFolderName)
+            : undefined;
 
           if (!uploadFolder) {
             throw new Error(
