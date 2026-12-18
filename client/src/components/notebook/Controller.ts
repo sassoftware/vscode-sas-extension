@@ -45,19 +45,25 @@ export class NotebookController {
     this._controller.dispose();
   }
 
-  private _execute(cells: vscode.NotebookCell[]): Promise<void> {
+  private _execute(
+    cells: vscode.NotebookCell[],
+    notebook: vscode.NotebookDocument,
+  ): Promise<void> {
     const generation = this._generation;
     const pending = this._executionQueue.then(async () => {
       if (this._disposed || generation !== this._generation) {
         return;
       }
-      await this._executeCells(cells);
+      await this._executeCells(cells, notebook.isUntitled);
     });
     this._executionQueue = pending.catch(() => {});
     return pending;
   }
 
-  private async _executeCells(cells: vscode.NotebookCell[]): Promise<void> {
+  private async _executeCells(
+    cells: vscode.NotebookCell[],
+    isUntitledNotebook: boolean,
+  ): Promise<void> {
     this._interrupted = undefined;
     const cancellation = new vscode.CancellationTokenSource();
     this._cancellation = cancellation;
@@ -66,7 +72,7 @@ export class NotebookController {
       const session = getSession();
       await session.setup();
       for (const cell of cells) {
-        await this._doExecution(cell);
+        await this._doExecution(cell, isUntitledNotebook);
       }
     } catch (err) {
       if (!this._disposed && !cancellation.token.isCancellationRequested) {
@@ -81,7 +87,10 @@ export class NotebookController {
     }
   }
 
-  private async _doExecution(cell: vscode.NotebookCell): Promise<void> {
+  private async _doExecution(
+    cell: vscode.NotebookCell,
+    isUntitledNotebook: boolean,
+  ): Promise<void> {
     if (this._interrupted || this._disposed) {
       return;
     }
@@ -98,7 +107,10 @@ export class NotebookController {
       this._interrupt(),
     );
 
-    const parameters = getCodeDocumentConstructionParameters(cell.document);
+    const parameters = {
+      ...getCodeDocumentConstructionParameters(cell.document),
+      isUntitledNotebook,
+    };
     const codeDoc = new SASCodeDocument(parameters);
 
     const isPythonCell = cell.document.languageId === "python";

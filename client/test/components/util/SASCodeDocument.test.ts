@@ -963,6 +963,62 @@ cas; caslib _all_ assign;
     );
   });
 
+  it("clears SASPROGRAMDIR for cells in an untitled notebook", () => {
+    const parameters: SASCodeDocumentParameters = {
+      languageId: "sas",
+      code: "data test; run;",
+      selectedCode: "",
+      uri: "vscode-notebook-cell:/Untitled-1.sasnb#cell",
+      fileName: "Untitled-1.sasnb",
+      isUntitledNotebook: true,
+      htmlStyle: "Illuminate",
+      outputHtml: false,
+      checkKeyword: async () => false,
+    };
+
+    const sasCodeDoc = new SASCodeDocument(parameters);
+    const wrappedCode = sasCodeDoc.getWrappedCode();
+
+    assert(
+      wrappedCode.includes("%symdel _SASPROGRAMDIR / nowarn;"),
+      "wrapped code should clear _SASPROGRAMDIR for cells in an untitled notebook",
+    );
+    assert(
+      !wrappedCode.includes("%let _SASPROGRAMDIR"),
+      "wrapped code should not set _SASPROGRAMDIR for cells in an untitled notebook",
+    );
+    assert(
+      wrappedCode.includes(
+        "%let _SASPROGRAMFILE = %nrquote(%nrstr(Untitled-1.sasnb));",
+      ),
+      "wrapped code should preserve _SASPROGRAMFILE for notebook cells",
+    );
+  });
+
+  it("sets SASPROGRAMDIR for cells in a saved notebook", () => {
+    const parameters: SASCodeDocumentParameters = {
+      languageId: "sas",
+      code: "data test; run;",
+      selectedCode: "",
+      uri: "vscode-notebook-cell:/tmp/saved.sasnb#cell",
+      fileName: "/tmp/saved.sasnb",
+      isUntitledNotebook: false,
+      htmlStyle: "Illuminate",
+      outputHtml: false,
+      checkKeyword: async () => false,
+    };
+
+    const sasCodeDoc = new SASCodeDocument(parameters);
+    const wrappedCode = sasCodeDoc.getWrappedCode();
+
+    assert(
+      wrappedCode.includes(
+        "%let _SASPROGRAMDIR = %nrquote(%nrstr(/tmp));",
+      ),
+      "wrapped code should set _SASPROGRAMDIR for cells in a saved notebook",
+    );
+  });
+
   it("wrapCodeWithSASProgramFileName with sasContent URI", () => {
     const parameters: SASCodeDocumentParameters = {
       languageId: "sas",
