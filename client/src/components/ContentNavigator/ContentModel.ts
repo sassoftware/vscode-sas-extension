@@ -128,6 +128,10 @@ export class ContentModel {
     return await this.contentAdapter.createNewFolder(item, name);
   }
 
+  public async getTemporaryFolder(): Promise<ContentItem | undefined> {
+    return await this.contentAdapter.getTemporaryFolder?.();
+  }
+
   public async renameResource(
     item: ContentItem,
     name: string,

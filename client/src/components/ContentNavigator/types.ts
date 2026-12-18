@@ -89,6 +89,8 @@ export interface ContentAdapter {
   ) => Promise<string>;
   getRootFolder: (name: string) => ContentItem | undefined;
   getRootItems: () => Promise<RootFolderMap>;
+  // Returns the server's /tmp folder, creating it if it doesn't exist.
+  getTemporaryFolder?: () => Promise<ContentItem | undefined>;
   getUriOfItem: (item: ContentItem, readOnly: boolean) => Promise<Uri>;
   moveItem: (
     item: ContentItem,

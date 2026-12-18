@@ -473,6 +473,22 @@ class RestServerAdapter implements ContentAdapter {
     return this.rootFolders;
   }
 
+  public async getTemporaryFolder(): Promise<ContentItem | undefined> {
+    try {
+      const response = await this.fileSystemApi.getFileorDirectoryProperties({
+        sessionId: this.sessionId,
+        fileOrDirectoryPath: `${SAS_FILE_SEPARATOR}tmp`,
+      });
+      return this.filePropertiesToContentItem(response.data);
+    } catch {
+      return await this.createNewFolder(
+        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+        { uri: SAS_FILE_SEPARATOR } as ContentItem,
+        "tmp",
+      );
+    }
+  }
+
   public async getUriOfItem(item: ContentItem): Promise<Uri> {
     if (item.type !== "reference") {
       return item.vscUri;

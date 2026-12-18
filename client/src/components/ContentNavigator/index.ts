@@ -198,6 +198,9 @@ class ContentNavigator implements SubscriptionProvider {
           }
         },
       ),
+      commands.registerCommand(`${SAS}.openLocalDataset`, (uri: Uri) =>
+        this.openLocalDataset(uri),
+      ),
       commands.registerCommand(
         `${SAS}.deleteResource`,
         async (item: ContentItem) => {
@@ -560,19 +563,19 @@ class ContentNavigator implements SubscriptionProvider {
     await commands.executeCommand("vscode.open", itemUri);
   }
 
-  private async openDataset(item: ContentItem): Promise<void> {
+  private async openDataset(
+    item: ContentItem,
+    localPath?: string,
+    onClose?: () => Promise<void>,
+  ): Promise<void> {
     try {
       const profile = profileConfig.getProfileByName(
         profileConfig.getActiveProfile(),
       );
-      if (
-        this.sourceType !== ContentSourceType.SASServer ||
-        profile?.connectionType !== ConnectionType.Rest
-      ) {
+
+      if (this.sourceType !== ContentSourceType.SASServer) {
         throw new Error(
-          l10n.t(
-            "Opening dataset files requires SAS Server navigation with a REST connection.",
-          ),
+          l10n.t("Opening dataset files requires SAS Server navigation"),
         );
       }
 
@@ -583,7 +586,9 @@ class ContentNavigator implements SubscriptionProvider {
         throw new Error(l10n.t("Unable to determine the dataset folder."));
       }
 
-      const openViewerUid = this.openDatasetViewers.get(normalizedPath);
+      // used specifically for openDatasetViewers
+      const openDatasetPath = localPath ?? normalizedPath;
+      const openViewerUid = this.openDatasetViewers.get(openDatasetPath);
       if (
         openViewerUid &&
         (await commands.executeCommand<boolean>(
@@ -593,7 +598,7 @@ class ContentNavigator implements SubscriptionProvider {
       ) {
         return;
       }
-      this.openDatasetViewers.delete(normalizedPath);
+      this.openDatasetViewers.delete(openDatasetPath);
 
       const folderPath =
         separator === 0 ? "/" : normalizedPath.slice(0, separator);
@@ -621,7 +626,7 @@ class ContentNavigator implements SubscriptionProvider {
         );
       }
 
-      this.openDatasetViewers.set(normalizedPath, table.uid);
+      this.openDatasetViewers.set(openDatasetPath, table.uid);
       await commands.executeCommand(
         "SAS.viewTable",
         table,
@@ -630,20 +635,116 @@ class ContentNavigator implements SubscriptionProvider {
         {
           fileName: item.name,
           onClose: async () => {
-            if (this.openDatasetViewers.get(normalizedPath) === table.uid) {
-              this.openDatasetViewers.delete(normalizedPath);
+            if (this.openDatasetViewers.get(openDatasetPath) === table.uid) {
+              this.openDatasetViewers.delete(openDatasetPath);
             }
             await library.delete();
+            await onClose?.();
           },
         },
       );
     } catch (error) {
-      void window.showErrorMessage(
-        l10n.t("Unable to open dataset: {message}", {
-          message: error instanceof Error ? error.message : String(error),
-        }),
-      );
+      this.showOpenDatasetError(error);
+      // if there are any issues opening the table, we still want to run the
+      // onClose callback to do any necessary cleanup
+      await onClose?.();
     }
+  }
+
+  private async openLocalDataset(uri: Uri): Promise<void> {
+    if (!uri) {
+      return;
+    }
+    let uploadedFile: ContentItem | undefined;
+    let uploadFolder: ContentItem | undefined;
+    const cleanUpUpload = async () => {
+      try {
+        if (uploadedFile) {
+          await this.contentModel.delete(uploadedFile);
+        }
+      } catch {
+        // Ignore cleanup failures for uploaded temporary datasets.
+      } finally {
+        if (uploadFolder) {
+          await this.contentModel.delete(uploadFolder);
+        }
+      }
+    };
+
+    try {
+      const localPath = "local:" + uri.path;
+      const fileName = uri.path.split("/").pop() || "";
+      const tmpFolderName = `local-table-${Date.now()}`;
+
+      const openViewerUid = this.openDatasetViewers.get(localPath);
+      if (
+        openViewerUid &&
+        (await commands.executeCommand<boolean>(
+          "SAS.revealTable",
+          openViewerUid,
+        ))
+      ) {
+        return;
+      }
+      this.openDatasetViewers.delete(localPath);
+
+      const item = await window.withProgress(
+        {
+          location: ProgressLocation.Notification,
+          title: l10n.t("Uploading {name} to SAS server...", {
+            name: fileName,
+          }),
+        },
+        async () => {
+          const adapter = this.contentModel.getAdapter();
+          if ("setup" in adapter && typeof adapter.setup === "function") {
+            await adapter.setup();
+          }
+
+          // A unique folder keeps the original file name (and therefore the
+          // table name) while avoiding collisions with other files in /tmp.
+          const tmpFolder = await this.contentModel.getTemporaryFolder();
+          uploadFolder = tmpFolder
+            ? await this.contentModel.createFolder(tmpFolder, tmpFolderName)
+            : undefined;
+
+          if (!uploadFolder) {
+            throw new Error(
+              l10n.t("Unable to create a temporary folder in /tmp."),
+            );
+          }
+
+          const contents = await workspace.fs.readFile(uri);
+          uploadedFile = await this.contentModel.createFile(
+            uploadFolder,
+            fileName,
+            contents,
+          );
+          if (!uploadedFile) {
+            throw new Error(
+              l10n.t("Unable to upload {name} to SAS server.", {
+                name: fileName,
+              }),
+            );
+          }
+
+          return uploadedFile;
+        },
+      );
+
+      await this.openDataset(item, localPath, cleanUpUpload);
+    } catch (error) {
+      await cleanUpUpload();
+      this.showOpenDatasetError(error);
+    }
+  }
+
+  private showOpenDatasetError(error: unknown): void {
+    void window.showErrorMessage(
+      l10n.t("Unable to open dataset: {message}", {
+        message: error instanceof Error ? error.message : String(error),
+      }),
+    );
   }
 
   private imagePreviewCacheUri(): Uri {
