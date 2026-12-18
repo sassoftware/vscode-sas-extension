@@ -87,6 +87,15 @@ describe("Notebook execution preparation", () => {
       });
     const client = sinon.createStubInstance(LanguageClient);
     const provider = new NotebookController(client);
+    const executeHandler = controller.executeHandler;
+    controller.executeHandler = sinon.stub().callsFake(
+      (
+        cells: vscode.NotebookCell[],
+        notebook: Pick<vscode.NotebookDocument, "isUntitled"> = {
+          isUntitled: false,
+        },
+      ) => executeHandler(cells, notebook),
+    );
     return {
       provider,
       controller,
@@ -104,6 +113,25 @@ describe("Notebook execution preparation", () => {
     assert.strictEqual(prepare.callCount, 0);
     assert.strictEqual(session.setup.callCount, 0);
     assert.strictEqual(session.run.callCount, 0);
+  });
+
+  it("clears SASPROGRAMDIR for cells in an untitled notebook", async () => {
+    const { controller, session, cleanOutput } =
+      createController("print('hello')");
+    cleanOutput.returns(false);
+
+    await controller.executeHandler([{ document: { languageId: "python" } }], {
+      isUntitled: true,
+    });
+
+    const submittedCode = session.run.firstCall.args[0];
+    assert.ok(submittedCode.includes("%symdel _SASPROGRAMDIR / nowarn;"));
+    assert.ok(!submittedCode.includes("%let _SASPROGRAMDIR"));
+    assert.ok(
+      submittedCode.includes(
+        "%let _SASPROGRAMFILE = %nrquote(%nrstr(/notebook/cell.py));",
+      ),
+    );
   });
 
   it("awaits prepared code and passes the existing language client", async () => {
