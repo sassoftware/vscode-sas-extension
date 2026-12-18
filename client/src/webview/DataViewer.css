@@ -321,30 +321,37 @@ button,
 .ag-grid-wrapper {
   position: relative;
   overflow: hidden;
+  border-radius: 4px;
+  background-color: var(--vscode-editorWidget-background);
 }
 
 .ag-grid-wrapper.all-columns-hidden .ag-body-vertical-scroll,
-.ag-grid-wrapper.all-columns-hidden .ag-body-horizontal-scroll {
+.ag-grid-wrapper.all-columns-hidden .ag-body-horizontal-scroll,
+.ag-grid-wrapper.no-results .ag-body-vertical-scroll,
+.ag-grid-wrapper.no-results .ag-body-horizontal-scroll {
   display: none;
 }
 
-.ag-grid-wrapper.all-columns-hidden .ag-body-viewport {
+.ag-grid-wrapper.all-columns-hidden .ag-body-viewport,
+.ag-grid-wrapper.no-results .ag-body-viewport {
   overflow: hidden;
 }
 
-.ag-grid-wrapper.all-columns-hidden .ag-overlay {
+.ag-grid-wrapper.all-columns-hidden .ag-overlay,
+.ag-grid-wrapper.no-results .ag-overlay {
   display: none;
 }
 
 .all-columns-hidden-overlay {
   position: absolute;
   inset: 0;
+  top: var(--ag-header-height, 48px);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 12px;
-  background-color: var(--vscode-editor-background);
+  background-color: var(--vscode-editorWidget-background);
 }
 
 .all-columns-hidden-message {

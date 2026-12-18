@@ -52,6 +52,7 @@ export const DataViewer = () => {
     columns,
     dismissMenu,
     gridRef,
+    hasNoRows,
     initialColumnState,
     openManageColumns,
     manageColumnsOpen,
@@ -193,7 +194,7 @@ export const DataViewer = () => {
       </div>
       {columnMenu && <ColumnMenu {...columnMenu} />}
       <div
-        className={`ag-grid-wrapper ${theme} ${allColumnsHidden ? "all-columns-hidden" : ""}`}
+        className={`ag-grid-wrapper ${theme} ${allColumnsHidden ? "all-columns-hidden" : ""} ${!allColumnsHidden && hasNoRows ? "no-results" : ""}`}
         style={gridStyles}
         onClick={() => columnMenu && dismissMenuWithoutFocus()}
         {...selectionRectangleHooks}
@@ -210,16 +211,19 @@ export const DataViewer = () => {
           onColumnVisible={(event) => updateAllColumnsHidden(event.api)}
           rowModelType="infinite"
           theme="legacy"
-          noRowsOverlayComponent={() =>
-            allColumnsHidden
-              ? null
-              : localize("No data matches the current filters.")
-          }
           onDragStarted={() => setGridDragging(true)}
           onDragCancelled={() => setGridDragging(false)}
           onDragStopped={() => setGridDragging(false)}
           suppressDragLeaveHidesColumns
         />
+
+        {!allColumnsHidden && hasNoRows && (
+          <div className="all-columns-hidden-overlay">
+            <div className="all-columns-hidden-message">
+              {localize("No data matches the current filters.")}
+            </div>
+          </div>
+        )}
 
         {allColumnsHidden && (
           <div className="all-columns-hidden-overlay">
