@@ -5,6 +5,7 @@ import sinon from "sinon";
 
 import { profileConfig } from "../../src/commands/profile";
 import { run } from "../../src/commands/run";
+import { autocompleteCache } from "../../src/components/AutocompleteCache";
 import { sasDiagnostic } from "../../src/components/logViewer/sasDiagnostics";
 import { ConnectionType, Profile } from "../../src/components/profile";
 import * as connection from "../../src/connection";
@@ -66,6 +67,7 @@ describe("run - SAS Server and Libraries", () => {
       });
 
       const runStub = sandbox.spy(session, "run");
+      const invalidateSpy = sandbox.spy(autocompleteCache, "invalidate");
 
       sandbox.stub(connection, "getSession").returns(session);
 
@@ -106,6 +108,9 @@ describe("run - SAS Server and Libraries", () => {
       // Program should execute.
       sinon.assert.calledOnce(runStub);
 
+      // Autocomplete cache should be invalidated.
+      sinon.assert.calledOnce(invalidateSpy);
+
       // Libraries should be displayed.
       sinon.assert.calledWith(
         commandSpy,
@@ -123,4 +128,37 @@ describe("run - SAS Server and Libraries", () => {
       );
     });
   }
+
+  it("invalidates autocomplete cache when SAS execution fails", async () => {
+    const session = new MockSession();
+
+    const runStub = sandbox
+      .stub(session, "run")
+      .rejects(new Error("Execution failed"));
+
+    const invalidateSpy = sandbox.spy(autocompleteCache, "invalidate");
+
+    sandbox.stub(connection, "getSession").returns(session);
+
+    sandbox.stub(profileConfig, "getActiveProfile").returns("test-profile");
+
+    const profile: Profile = {
+      connectionType: ConnectionType.COM,
+      host: "localhost",
+    };
+
+    sandbox.stub(profileConfig, "getProfileByName").returns(profile);
+
+    sandbox.stub(profileConfig, "getActiveProfileDetail").returns({
+      name: "test-profile",
+      profile,
+    });
+
+    sandbox.stub(vscode.window, "showErrorMessage").resolves(undefined);
+
+    await run();
+
+    sinon.assert.calledOnce(runStub);
+    sinon.assert.calledOnce(invalidateSpy);
+  });
 });

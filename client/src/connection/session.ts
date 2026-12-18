@@ -12,12 +12,15 @@ export type SessionContextAttributes =
     }
   | undefined;
 
-const sessionChanged = new EventEmitter<void>();
+export type SessionChangeReason = "establishing" | "closed";
+const sessionChanged = new EventEmitter<SessionChangeReason>();
 export const onDidChangeSession = sessionChanged.event;
 
 export abstract class Session {
-  protected notifySessionChanged(): void {
-    sessionChanged.fire();
+  protected notifySessionChanged(
+    reason: SessionChangeReason = "establishing",
+  ): void {
+    sessionChanged.fire(reason);
   }
 
   protected _rejectRun: (reason?: unknown) => void | undefined;
@@ -76,7 +79,7 @@ export abstract class Session {
       this._rejectRun = undefined;
     }
     this._connectionPromise = undefined;
-    this.notifySessionChanged();
+    this.notifySessionChanged("closed");
     return this._close();
   }
   protected abstract _close(): Promise<void> | void;

@@ -12,6 +12,8 @@ class MockSession extends Session {
     super();
   }
   protected async establishConnection(): Promise<void> {
+    this.notifySessionChanged();
+
     return new Promise((resolve) => {
       setTimeout(() => {
         this.connectionMock();
@@ -55,11 +57,29 @@ describe("Session test", () => {
 
     const mockSession = new MockSession(() => {}, closeMock);
 
-    mockSession.close();
+    try {
+      mockSession.close();
 
-    expect(sessionChanged.calledOnce).to.equal(true);
-    expect(closeMock.calledOnce).to.equal(true);
+      expect(sessionChanged.calledOnceWithExactly("closed")).to.equal(true);
+      expect(closeMock.calledOnce).to.equal(true);
+    } finally {
+      subscription.dispose();
+    }
+  });
 
-    subscription.dispose();
+  it("notifies session change when a session is being established", async () => {
+    const sessionChanged = sinon.spy();
+    const subscription = onDidChangeSession(sessionChanged);
+    const mockSession = new MockSession(() => {});
+
+    try {
+      await mockSession.setup(true);
+
+      expect(sessionChanged.calledOnceWithExactly("establishing")).to.equal(
+        true,
+      );
+    } finally {
+      subscription.dispose();
+    }
   });
 });
