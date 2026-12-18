@@ -1,8 +1,9 @@
-import { Uri } from "vscode";
+import { Uri, commands } from "vscode";
 
 import { expect } from "chai";
 import * as sinon from "sinon";
 
+import { profileConfig } from "../../../src/commands/profile";
 import LibraryNavigator from "../../../src/components/LibraryNavigator";
 import { getTableViewerContextAttributes } from "../../../src/components/LibraryNavigator";
 import PaginatedResultSet from "../../../src/components/LibraryNavigator/PaginatedResultSet";
@@ -105,6 +106,161 @@ const createNavigatorForSessionChange = (
   return navigator;
 };
 
+const getNavigatorSubscriptions = (navigator: LibraryNavigator) => {
+  const registerCommand = sinon
+    .stub(commands, "registerCommand")
+    .returns({ dispose: () => {} });
+
+  try {
+    return navigator.getSubscriptions();
+  } finally {
+    registerCommand.restore();
+  }
+};
+
+describe("getFilenameNoExt", () => {
+  const navigator: LibraryNavigator = Object.create(LibraryNavigator.prototype);
+
+  const cases = [
+    [Uri.parse("sas:/WORK/CLASS"), "CLASS"],
+    [Uri.parse("sas:/WORK/CLASS.sas7bdat"), "CLASS"],
+    [Uri.from({ scheme: "sas", authority: "server", path: "/CLASS" }), "CLASS"],
+    [Uri.from({ scheme: "sas", path: "WORK.CLASS.sas7bdat" }), "CLASS"],
+    [Uri.from({ scheme: "sas", authority: "WORK.CLASS.sas7bdat" }), "CLASS"],
+  ] as const;
+
+  for (const [uri, expected] of cases) {
+    it(`extracts ${expected} from ${uri.toString()}`, () => {
+      expect(navigator["getFilenameNoExt"](uri)).to.equal(expected);
+    });
+  }
+
+  it("rejects an unqualified single path segment", () => {
+    const uri = Uri.from({ scheme: "sas", path: "CLASS" });
+
+    expect(() => navigator["getFilenameNoExt"](uri)).to.throw(
+      "Invalid SAS table URI",
+    );
+  });
+});
+
+describe("viewExternalTable", () => {
+  let getProfileByName: sinon.SinonStub;
+
+  beforeEach(() => {
+    sinon.stub(profileConfig, "getActiveProfile").returns("test");
+    getProfileByName = sinon.stub(profileConfig, "getProfileByName").returns({
+      connectionType: ConnectionType.Rest,
+      endpoint: "http://example.test",
+    });
+  });
+
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  it("rejects a non-REST active profile before touching libraries", async () => {
+    getProfileByName.returns({
+      connectionType: ConnectionType.IOM,
+      host: "host",
+      username: "user",
+      port: 8591,
+    });
+    const navigator: LibraryNavigator = Object.create(
+      LibraryNavigator.prototype,
+    );
+    const getTempLibname = sinon.stub();
+    Object.defineProperty(navigator, "libraryDataProvider", {
+      value: { getTempLibname },
+    });
+
+    let error: Error | undefined;
+    try {
+      await navigator["viewExternalTable"](
+        Uri.parse("sas:/WORK/CLASS?sessionId=0001"),
+      );
+    } catch (e) {
+      error = e;
+    }
+
+    expect(error?.message).to.equal(
+      "Viewing external tables requires an active SAS Viya connection profile.",
+    );
+    expect(getTempLibname.called).to.equal(false);
+  });
+
+  it("creates and renders table dependencies from a URI", async () => {
+    const navigator: LibraryNavigator = Object.create(
+      LibraryNavigator.prototype,
+    );
+    const paginator = new PaginatedResultSet(async () => ({
+      data: { rows: [], count: 0 },
+    }));
+    const getTempLibname = sinon.stub().returns("WORK");
+    const getLibraries = sinon.stub().resolves([]);
+    const createLibrary = sinon.stub().resolves();
+    const getTableResultSet = sinon.stub().returns(paginator);
+    const fetchColumns = sinon.stub().resolves([]);
+    const render = sinon.spy();
+
+    Object.defineProperties(navigator, {
+      extensionUri: { value: Uri.file("C:/temp") },
+      libraryDataProvider: {
+        value: {
+          getTempLibname,
+          getLibraries,
+          createLibrary,
+          getTableResultSet,
+          fetchColumns,
+        },
+      },
+      webviewManager: { value: { render } },
+    });
+
+    await navigator["viewExternalTable"](
+      Uri.parse("sas:/WORK/CLASS?sessionId=0001"),
+    );
+
+    const item = {
+      uid: "WORK.CLASS",
+      id: "CLASS",
+      name: "CLASS",
+      type: "table",
+      library: "WORK",
+      readOnly: true,
+    };
+    expect(
+      getLibraries.calledOnceWithExactly({
+        sessionId: "0001",
+        filter: "WORK",
+      }),
+    ).to.equal(true);
+    expect(
+      createLibrary.calledOnceWithExactly({
+        sessionId: "0001",
+        engine: "V9",
+        name: "WORK",
+        path: "/WORK",
+      }),
+    ).to.equal(true);
+    expect(getTableResultSet.calledOnceWithExactly(item)).to.equal(true);
+    expect(render.calledOnce).to.equal(true);
+    expect(render.firstCall.args[0]).to.be.instanceOf(DataViewer);
+    expect(render.firstCall.args[1]).to.equal(item.uid);
+
+    const dataViewer = render.firstCall.args[0] as DataViewer;
+    Object.defineProperty(dataViewer, "panel", {
+      value: { webview: { postMessage: sinon.spy() } },
+    });
+    await dataViewer.processMessage({
+      command: "request:loadColumns",
+      key: "columns",
+    } as Event & { command: string; key: string });
+
+    expect(fetchColumns.calledOnceWithExactly(item)).to.equal(true);
+  });
+});
+
 describe("LibraryNavigator refresh flow", async function () {
   it("identifies REST profiles with a server ID as direct connections", () => {
     expect(
@@ -204,7 +360,7 @@ describe("LibraryNavigator refresh flow", async function () {
       table: tableViewer,
     });
 
-    const subscriptions = navigator.getSubscriptions();
+    const subscriptions = getNavigatorSubscriptions(navigator);
 
     const session = new MockSession();
 
@@ -226,7 +382,7 @@ describe("LibraryNavigator refresh flow", async function () {
       other: nonDataViewer,
     });
 
-    const subscriptions = navigator.getSubscriptions();
+    const subscriptions = getNavigatorSubscriptions(navigator);
 
     const session = new MockSession();
 

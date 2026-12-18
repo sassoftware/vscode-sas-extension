@@ -49,9 +49,28 @@ export interface TemporaryLibrary {
   delete(): Promise<void>;
 }
 
+export interface GetLibrariesRequest {
+  sessionId: string;
+  filter?: string;
+}
+
+export interface CreateLibraryRequest {
+  sessionId: string;
+  engine: string;
+  name: string;
+  path: string;
+}
+
+export interface DeleteLibraryRequest {
+  sessionId: string;
+  library: string;
+}
+
 export interface LibraryAdapter {
   connect(): Promise<void>;
   acquireTemporaryLibrary?(path: string): Promise<TemporaryLibrary>;
+  createLibrary?(request: CreateLibraryRequest): Promise<void>;
+  deleteLibrary?(request: DeleteLibraryRequest): Promise<void>;
   deleteTable(item: LibraryItem): Promise<void>;
   getColumns(
     item: LibraryItem,
@@ -61,6 +80,7 @@ export interface LibraryAdapter {
   getLibraries(
     start: number,
     limit: number,
+    sessionId?: string,
   ): Promise<{
     items: LibraryItem[];
     count: number;

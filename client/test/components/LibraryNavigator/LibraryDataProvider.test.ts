@@ -1,4 +1,4 @@
-import { TreeItemCollapsibleState, Uri, l10n } from "vscode";
+import { TreeItemCollapsibleState, Uri, commands, l10n } from "vscode";
 
 import { AxiosResponse } from "axios";
 import { expect } from "chai";
@@ -45,6 +45,33 @@ const libraryDataProvider = (
   );
 
 describe("LibraryDataProvider", async function () {
+  it("getSubscriptions - registers a command that returns the session ID", async () => {
+    const provider = libraryDataProvider();
+    const getSessionIdStub = sinon
+      .stub(provider, "getSessionId")
+      .returns("1234");
+    const registerCommand = sinon
+      .stub(commands, "registerCommand")
+      .returns({ dispose: () => {} });
+    let subscriptions: ReturnType<typeof provider.getSubscriptions>;
+    try {
+      subscriptions = provider.getSubscriptions();
+    } finally {
+      registerCommand.restore();
+    }
+
+    const getSessionIdRegistration = registerCommand
+      .getCalls()
+      .find((call) => call.args[0] === "SAS.getSessionId");
+    expect(getSessionIdRegistration).to.not.equal(undefined);
+
+    const sessionId = getSessionIdRegistration.args[1]();
+
+    expect(sessionId).to.equal("1234");
+    expect(getSessionIdStub.calledOnce).to.equal(true);
+    subscriptions.forEach((subscription) => subscription.dispose());
+  });
+
   it("getChildren - returns an empty array when no adapter is specified", async () => {
     const libraryDataProvider = new LibraryDataProvider(
       new LibraryModel(undefined),
@@ -137,6 +164,64 @@ describe("LibraryDataProvider", async function () {
 
     getLibrariesStub.restore();
     getLibrarySummaryStub.restore();
+  });
+
+  it("getLibraries - uses the requested session and filters by library", async () => {
+    const api = dataAccessApi();
+    const getLibrariesStub = sinon.stub(api, "getLibraries").resolves({
+      data: {
+        items: [
+          { id: "_TEMP1", name: "_TEMP1" },
+          { id: "OTHER", name: "OTHER" },
+        ],
+        count: 0,
+      },
+    } as AxiosResponse);
+    const getLibrarySummaryStub = sinon
+      .stub(api, "getLibrarySummary")
+      .resolves({ data: { readOnly: false } } as AxiosResponse);
+    const provider = libraryDataProvider(api);
+
+    const libraries = await provider.getLibraries({
+      sessionId: "external-session",
+      filter: "_TEMP1",
+    });
+
+    expect(libraries).to.have.length(1);
+    expect(libraries[0].id).to.equal("_TEMP1");
+    expect(getLibrariesStub.calledOnce).to.equal(true);
+    expect(getLibrariesStub.firstCall.args[0]).to.include({
+      sessionId: "external-session",
+    });
+    expect(
+      getLibrarySummaryStub
+        .getCalls()
+        .every((call) => call.args[0].sessionId === "external-session"),
+    ).to.equal(true);
+  });
+
+  it("createLibrary - delegates the request using the requested session", async () => {
+    const api = dataAccessApi();
+    const createLibraryStub = sinon.stub(api, "createLibrary").resolves();
+    const provider = libraryDataProvider(api);
+
+    await provider.createLibrary({
+      sessionId: "external-session",
+      engine: "V9",
+      name: "_TEMP1",
+      path: "/clinical/table.sas7bdat",
+    });
+
+    expect(
+      createLibraryStub.calledOnceWithExactly({
+        sessionId: "external-session",
+        libraryRequest: {
+          engine: "V9",
+          name: "_TEMP1",
+          path: "/clinical/table.sas7bdat",
+        },
+      }),
+    ).to.equal(true);
   });
 
   it("getTreeItem - returns table tree item", async () => {

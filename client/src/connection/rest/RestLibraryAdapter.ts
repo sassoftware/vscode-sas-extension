@@ -5,6 +5,8 @@ import { AxiosResponse, isAxiosError } from "axios";
 
 import { getSession } from "..";
 import {
+  CreateLibraryRequest,
+  DeleteLibraryRequest,
   LibraryAdapter,
   LibraryItem,
   TEMP_TABLE_PREFIX,
@@ -370,12 +372,13 @@ class RestLibraryAdapter implements LibraryAdapter {
   public async getLibraries(
     start: number,
     limit: number,
+    sessionId: string = this.sessionId,
   ): Promise<{ items: LibraryItem[]; count: number }> {
     const { data } = await this.retryOnFail(
       async () =>
         await this.dataAccessApi.getLibraries(
           {
-            sessionId: this.sessionId,
+            sessionId,
             limit,
             start,
           },
@@ -389,7 +392,7 @@ class RestLibraryAdapter implements LibraryAdapter {
           async () =>
             await this.dataAccessApi.getLibrarySummary(
               {
-                sessionId: this.sessionId,
+                sessionId: sessionId,
                 libref: item.id,
               },
               {
@@ -409,6 +412,28 @@ class RestLibraryAdapter implements LibraryAdapter {
     );
 
     return { items: libraryItems, count: data.count };
+  }
+
+  public async createLibrary({
+    sessionId,
+    ...libraryRequest
+  }: CreateLibraryRequest): Promise<void> {
+    await this.setup();
+    await this.retryOnFail(
+      async () =>
+        await this.dataAccessApi.createLibrary({ sessionId, libraryRequest }),
+    );
+  }
+
+  public async deleteLibrary({
+    sessionId,
+    library,
+  }: DeleteLibraryRequest): Promise<void> {
+    await this.setup();
+    await this.retryOnFail(
+      async () =>
+        await this.dataAccessApi.deleteLibrary({ sessionId, libref: library }),
+    );
   }
 
   public async getTables(

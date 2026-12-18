@@ -4,6 +4,7 @@ import {
   ConfigurationChangeEvent,
   Disposable,
   ExtensionContext,
+  TabInputCustom,
   Uri,
   commands,
   env,
@@ -27,6 +28,7 @@ import { WebViewManager } from "../../panels/WebviewManager";
 import { SubscriptionProvider } from "../SubscriptionProvider";
 import {
   type ActiveProfileSnapshot,
+  ConnectionType,
   Profile,
   hasActiveProfileChanged,
   isDirectRestProfile,
@@ -36,7 +38,7 @@ import LibraryAdapterFactory from "./LibraryAdapterFactory";
 import LibraryDataProvider from "./LibraryDataProvider";
 import LibraryModel from "./LibraryModel";
 import PaginatedResultSet from "./PaginatedResultSet";
-import { Messages } from "./const";
+import { Messages, SASClinicalRepository } from "./const";
 import {
   LibraryAdapter,
   LibraryItem,
@@ -79,6 +81,11 @@ class LibraryNavigator implements SubscriptionProvider {
             viewer.invalidateSession();
           }
         });
+      }),
+      window.tabGroups.onDidChangeTabs(async ({ closed }) => {
+        await Promise.all(
+          closed.map((tab) => this.clearTemporaryDataViewData(tab.input)),
+        );
       }),
       commands.registerCommand(
         "SAS.viewTable",
@@ -156,6 +163,9 @@ class LibraryNavigator implements SubscriptionProvider {
         viewer.display();
         return true;
       }),
+      commands.registerCommand("SAS.viewExternalTable", (uri: Uri) =>
+        this.viewExternalTable(uri),
+      ),
       commands.registerCommand("SAS.refreshLibraries", () => this.refresh()),
       commands.registerCommand("SAS.closeTable", (uid: string): boolean => {
         const viewer = this.webviewManager.panels[uid];
@@ -285,6 +295,105 @@ class LibraryNavigator implements SubscriptionProvider {
     }
   }
 
+  private async viewExternalTable(uri: Uri): Promise<void> {
+    const profile = profileConfig.getProfileByName(
+      profileConfig.getActiveProfile(),
+    );
+    if (profile?.connectionType !== ConnectionType.Rest) {
+      throw new Error(
+        l10n.t(
+          "Viewing external tables requires an active SAS Viya connection profile.",
+        ),
+      );
+    }
+
+    const library = this.libraryDataProvider.getTempLibname(uri.path);
+    const path = uri.path.slice(0, uri.path.lastIndexOf("/"));
+
+    const name = this.getFilenameNoExt(uri);
+    const item: LibraryItem = {
+      uid: `${library}.${name}`,
+      id: name,
+      name,
+      type: "table",
+      library,
+      readOnly: true,
+    };
+
+    let sessionId = undefined;
+    if (uri.scheme === SASClinicalRepository) {
+      sessionId = uri.path.split("/").filter(Boolean)[3];
+
+      const info = this.libraryDataProvider.getDataViewInfo(uri);
+      if (info) {
+        this.libraryDataProvider.setDataViewInfo(uri, { ...info, library });
+        await this.libraryDataProvider.invalidateStaleClinicalVersionLibraries(
+          info.itemId,
+          uri,
+          library,
+        );
+      }
+    } else {
+      sessionId = new URLSearchParams(uri.query).get("sessionId");
+    }
+
+    if (!sessionId) {
+      throw new Error(
+        l10n.t(Messages.InvalidSASTable, { uri: uri.toString() }),
+      );
+    }
+
+    const libraries = await this.libraryDataProvider.getLibraries({
+      sessionId,
+      filter: library,
+    });
+    if (libraries.length === 0) {
+      await this.libraryDataProvider.createLibrary({
+        sessionId,
+        engine: "V9",
+        name: library,
+        path: path,
+      });
+    }
+
+    // Set up the table for display.
+    const paginator = this.libraryDataProvider.getTableResultSet(item);
+    const fetchColumns = () => this.libraryDataProvider.fetchColumns(item);
+
+    this.webviewManager.render(
+      new DataViewer(
+        this.extensionUri,
+        item.uid,
+        paginator,
+        fetchColumns,
+        (columnName: string) => {
+          void this.displayTableProperties(item, true, columnName);
+        },
+        true,
+        () => this.libraryDataProvider.getTableInfo(item),
+      ),
+      item.uid,
+    );
+  }
+
+  private getFilenameNoExt(uri: Uri): string {
+    const pathParts = uri.path.split("/").filter(Boolean);
+    const pathName = pathParts.at(-1);
+    const name =
+      pathParts.length >= 2 || (uri.authority && pathName)
+        ? pathName
+        : (pathName || uri.authority).split(".").slice(1).join(".");
+
+    if (!name) {
+      throw new Error(
+        l10n.t(Messages.InvalidSASTable, { uri: uri.toString() }),
+      );
+    }
+
+    const extensionIndex = name.lastIndexOf(".");
+    return extensionIndex >= 0 ? name.slice(0, extensionIndex) : name;
+  }
+
   private async displayTableProperties(
     item: LibraryItem,
     showPropertiesTab: boolean = false,
@@ -312,6 +421,25 @@ class LibraryNavigator implements SubscriptionProvider {
       window.showErrorMessage(
         `Failed to load table properties: ${error.message}`,
       );
+    }
+  }
+
+  private clearTemporaryDataViewData(
+    input: unknown,
+  ): Promise<void> | undefined {
+    const uri =
+      input instanceof Uri
+        ? input
+        : input instanceof TabInputCustom
+          ? input.uri
+          : undefined;
+    if (!uri) {
+      return;
+    }
+
+    const uriLower = uri.toString().toLocaleLowerCase();
+    if (uriLower.startsWith(SASClinicalRepository)) {
+      this.libraryDataProvider.cleanupClinicalRepositoryDataView(uriLower);
     }
   }
 
