@@ -39,6 +39,7 @@ import {
   SERVER_SHORTCUT_FOLDER_TYPE,
   TRASH_FOLDER_TYPE,
 } from "../../../src/components/ContentNavigator/const";
+import ContentNavigator from "../../../src/components/ContentNavigator/index";
 import {
   ContentItem,
   ContentSourceType,
@@ -144,6 +145,89 @@ const createDataProvider = () => {
     defaultConfig,
   );
 };
+
+describe("ContentNavigator validation", () => {
+  it("validates file names for SAS Server and SAS Content through New File and Rename", async () => {
+    const registerCommandStub = sinon.stub(commands, "registerCommand");
+    const showInputBoxStub = sinon.stub(window, "showInputBox");
+    showInputBoxStub.resolves(undefined);
+
+    const nav = new ContentNavigator(
+      { extensionUri: Uri.file("/tmp") } as any,
+      {
+        mimeType: "application/json",
+        sourceType: ContentSourceType.SASServer,
+        treeIdentifier: "test-server",
+      },
+    );
+    const navSubscriptions = nav.getSubscriptions();
+
+    for (const command of ["addFileResource", "renameResource"]) {
+      const serverHandler = registerCommandStub.withArgs(
+        `SAS.server.${command}`,
+        sinon.match.func,
+      ).firstCall.args[1] as (resource: ContentItem) => Promise<void>;
+
+      await serverHandler(mockContentItem());
+      const serverValidate = showInputBoxStub.lastCall.args[0]
+        .validateInput as (value: string) => string | null;
+
+      for (const character of ["?", "*", '"', "|", ":", "<", ">", "\\", "/"]) {
+        expect(serverValidate(`bad${character}name.sas`)).to.equal(
+          "Invalid file name.",
+        );
+      }
+      for (const name of [
+        "good;name.sas",
+        "good{name.sas",
+        "good}name.sas",
+        "goodname.sas",
+      ]) {
+        expect(serverValidate(name)).to.equal(null);
+      }
+    }
+
+    registerCommandStub.resetHistory();
+    showInputBoxStub.resetHistory();
+    showInputBoxStub.resolves(undefined);
+
+    const contentNav = new ContentNavigator(
+      { extensionUri: Uri.file("/tmp") } as any,
+      {
+        mimeType: "application/json",
+        sourceType: ContentSourceType.SASContent,
+        treeIdentifier: "test-content",
+      },
+    );
+    const contentNavSubscriptions = contentNav.getSubscriptions();
+
+    for (const command of ["addFileResource", "renameResource"]) {
+      const contentHandler = registerCommandStub.withArgs(
+        `SAS.content.${command}`,
+        sinon.match.func,
+      ).firstCall.args[1] as (resource: ContentItem) => Promise<void>;
+
+      await contentHandler(mockContentItem());
+      const contentValidate = showInputBoxStub.lastCall.args[0]
+        .validateInput as (value: string) => string | null;
+
+      for (const name of ["bad;name.sas", "bad{name.sas", "bad}name.sas"]) {
+        expect(contentValidate(name)).to.equal("Invalid file name.");
+      }
+      expect(contentValidate("goodname.sas")).to.equal(null);
+    }
+
+    navSubscriptions
+      .filter((subscription) => Boolean(subscription))
+      .forEach((subscription) => subscription.dispose());
+    contentNavSubscriptions
+      .filter((subscription) => Boolean(subscription))
+      .forEach((subscription) => subscription.dispose());
+
+    registerCommandStub.restore();
+    showInputBoxStub.restore();
+  });
+});
 
 describe("ContentDataProvider", async function () {
   beforeEach(() => {
