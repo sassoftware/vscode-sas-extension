@@ -1,6 +1,9 @@
 import assert from "assert";
 
-import { processPythonLog } from "../../../src/components/notebook/PythonOutputProcessor";
+import {
+  isUnhandledPythonException,
+  processPythonLog,
+} from "../../../src/components/notebook/PythonOutputProcessor";
 import type { LogLine } from "../../../src/connection";
 
 describe("Python autodisplay output", () => {
@@ -147,6 +150,28 @@ describe("Python autodisplay output", () => {
       "NameError: name 'missing' is not defined",
     ]);
     assert.deepStrictEqual(result.outputLines, []);
+  });
+
+  it("requires an error-typed marker for Python exception classification", () => {
+    const line: LogLine = {
+      type: "normal",
+      line: "ERROR: Unhandled Python exception.",
+    };
+    assert.strictEqual(isUnhandledPythonException(line), false);
+    const result = processPythonLog([line]);
+    assert.strictEqual(result.isPythonError, false);
+    assert.strictEqual(result.isSASError, false);
+  });
+
+  it("preserves substring matching for unrelated error messages", () => {
+    const line: LogLine = {
+      type: "error",
+      line: "ERROR: SAS message mentions Unhandled Python exception as text.",
+    };
+    assert.strictEqual(isUnhandledPythonException(line), true);
+    const result = processPythonLog([line]);
+    assert.strictEqual(result.isPythonError, true);
+    assert.strictEqual(result.isSASError, false);
   });
 
   it("preserves SAS errors and warnings", () => {

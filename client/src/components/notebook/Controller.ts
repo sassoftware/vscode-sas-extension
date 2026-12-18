@@ -3,13 +3,17 @@
 import * as vscode from "vscode";
 import type { BaseLanguageClient } from "vscode-languageclient";
 
+import { isAxiosError } from "axios";
+
 import { LogLine, RunResult } from "../../connection";
 import { getSession } from "../../connection";
+import { appendExecutionLogFn } from "../logViewer";
 import { SASCodeDocument } from "../utils/SASCodeDocument";
 import { getCodeDocumentConstructionParameters } from "../utils/SASCodeDocumentHelper";
 import { Deferred, deferred } from "../utils/deferred";
 import { getNotebookCleanOutput } from "../utils/settings";
 import { buildPythonError, processPythonLog } from "./PythonOutputProcessor";
+import { SAS_LOG_METADATA_KEY } from "./Serializer";
 
 export class NotebookController {
   readonly controllerId = "sas-notebook-controller-id";
@@ -89,8 +93,8 @@ export class NotebookController {
     const execution = this._controller.createNotebookCellExecution(cell);
     execution.executionOrder = ++this._executionOrder;
     execution.start(Date.now()); // Keep track of elapsed time to execute cell.
-    execution.clearOutput();
 
+    const isPythonCell = cell.document.languageId === "python";
     const session = getSession();
     let logs: LogLine[] = [];
     let collecting = false;
@@ -101,10 +105,44 @@ export class NotebookController {
     const parameters = getCodeDocumentConstructionParameters(cell.document);
     const codeDoc = new SASCodeDocument(parameters);
 
-    const isPythonCell = cell.document.languageId === "python";
     const cleanOutput = getNotebookCleanOutput();
+    let executionSuccess: boolean | undefined;
+    let retainLog = true;
+    let stopRemainingCells = false;
 
     try {
+      if (Array.isArray(cell.metadata[SAS_LOG_METADATA_KEY])) {
+        retainLog = false;
+        try {
+          const edit = new vscode.WorkspaceEdit();
+          edit.set(cell.notebook.uri, [
+            vscode.NotebookEdit.updateCellMetadata(cell.index, {
+              ...cell.metadata,
+              [SAS_LOG_METADATA_KEY]: [],
+            }),
+          ]);
+          if (!(await vscode.workspace.applyEdit(edit))) {
+            throw new Error("Notebook metadata edit was rejected.");
+          }
+          retainLog = true;
+        } catch {
+          if (!this._interrupted && !this._disposed) {
+            vscode.window.showErrorMessage(
+              vscode.l10n.t(
+                "Unable to start the cell because its previous SAS log could not be cleared.",
+              ),
+            );
+          }
+          return;
+        }
+      }
+      if (this._interrupted || this._disposed) {
+        return;
+      }
+      await execution.clearOutput();
+      if (this._interrupted || this._disposed) {
+        return;
+      }
       const code =
         isPythonCell && cleanOutput
           ? await codeDoc.getWrappedNotebookCode(
@@ -112,13 +150,14 @@ export class NotebookController {
               this._cancellation?.token,
             )
           : codeDoc.getWrappedCode();
-      if (this.endInterruptedExecution(execution)) {
+      if (this._interrupted || this._disposed) {
         return;
       }
       collecting = true;
       session.onExecutionLogFn = (logLines) => {
         if (collecting) {
           logs = logs.concat(logLines);
+          appendExecutionLogFn(logLines);
         }
       };
       this._running = true;
@@ -131,10 +170,11 @@ export class NotebookController {
         this._running = false;
         collecting = false;
       }
-      if (this.endInterruptedExecution(execution)) {
+      if (this._interrupted || this._disposed) {
         return;
       }
 
+      const outputs: vscode.NotebookCellOutput[] = [];
       const outputItems: vscode.NotebookCellOutputItem[] = [];
       let success = true;
 
@@ -188,38 +228,132 @@ export class NotebookController {
           }
         }
       } else {
-        // Existing SAS / SQL / R behavior
-        this.appendRawOutput(result, logs, outputItems);
+        const hasErrors = logs.some((line) => line.type === "error");
+        const hasWarnings = logs.some(
+          (line) => line.type === "warning" || line.line.startsWith("WARNING:"),
+        );
+
+        success = !hasErrors;
+
+        if (hasErrors || hasWarnings) {
+          outputs.push(
+            new vscode.NotebookCellOutput([
+              vscode.NotebookCellOutputItem.text(
+                hasErrors
+                  ? vscode.l10n.t(
+                      "⚠ Execution completed with errors. See the cell status bar or cell menu for details.",
+                    )
+                  : vscode.l10n.t(
+                      "⚠ Execution completed with warnings. See the cell status bar or cell menu for details.",
+                    ),
+              ),
+            ]),
+          );
+        }
+
+        if (result.html5?.length) {
+          outputs.push(
+            new vscode.NotebookCellOutput([
+              vscode.NotebookCellOutputItem.text(
+                result.html5,
+                "application/vnd.sas.ods.html5",
+              ),
+            ]),
+          );
+        }
       }
 
-      // Only create a NotebookCellOutput when there is something to show.
-      // Passing an empty array to replaceOutput removes all output and avoids
-      // the blank gap that VS Code renders when a cell has an empty output item.
       if (outputItems.length > 0) {
-        execution.replaceOutput([new vscode.NotebookCellOutput(outputItems)]);
-      } else {
-        execution.replaceOutput([]);
+        outputs.push(new vscode.NotebookCellOutput(outputItems));
       }
-      execution.end(success, Date.now());
+      await execution.replaceOutput(outputs);
+      executionSuccess = success;
     } catch (error) {
-      if (this.endInterruptedExecution(execution)) {
+      if (this._interrupted || this._disposed) {
         return;
       }
-      execution.replaceOutput([
-        new vscode.NotebookCellOutput([
-          vscode.NotebookCellOutputItem.error(error),
-        ]),
-      ]);
-      execution.end(false, Date.now());
-      if (!this._interrupted) {
-        this._interrupted = deferred();
+      if (isPythonCell) {
+        const contextLines: LogLine[] = [
+          { type: "error", line: vscode.l10n.t("Execution failed.") },
+        ];
+        logs = logs.concat(contextLines);
+        appendExecutionLogFn(contextLines);
+        execution.replaceOutput([
+          new vscode.NotebookCellOutput([
+            vscode.NotebookCellOutputItem.error(error),
+          ]),
+        ]);
+      } else {
+        const context = [vscode.l10n.t("Execution failed.")];
+        if (isAxiosError(error)) {
+          if (error.response?.status) {
+            context.push(`HTTP ${error.response.status}`);
+          }
+          const data = error.response?.data;
+          if (typeof data?.errorCode === "number") {
+            context.push(`Compute error ${data.errorCode}`);
+          }
+        }
+        const contextLines: LogLine[] = [
+          { type: "error", line: context.join("\n") },
+        ];
+        logs = logs.concat(contextLines);
+        appendExecutionLogFn(contextLines);
+        await execution.replaceOutput([
+          new vscode.NotebookCellOutput([
+            vscode.NotebookCellOutputItem.text(
+              vscode.l10n.t(
+                "⚠ Execution completed with errors. See the cell status bar or cell menu for details.",
+              ),
+            ),
+          ]),
+        ]);
       }
+      executionSuccess = false;
+      stopRemainingCells = true;
     } finally {
       collecting = false;
       cellCancellation?.dispose();
-    }
-    if (this._interrupted) {
-      this._interrupted.resolve();
+      try {
+        if (retainLog && !cell.notebook.isClosed && cell.index >= 0) {
+          let saved = false;
+          try {
+            const edit = new vscode.WorkspaceEdit();
+            edit.set(cell.notebook.uri, [
+              vscode.NotebookEdit.updateCellMetadata(cell.index, {
+                ...cell.metadata,
+                [SAS_LOG_METADATA_KEY]: logs,
+              }),
+            ]);
+            saved = await vscode.workspace.applyEdit(edit);
+          } catch {
+            saved = false;
+          }
+          if (!saved) {
+            appendExecutionLogFn([
+              {
+                type: "warning",
+                line: vscode.l10n.t(
+                  "Unable to retain the SAS log for notebook export.",
+                ),
+              },
+            ]);
+            vscode.window.showWarningMessage(
+              vscode.l10n.t(
+                "Unable to retain the cell log. See the SAS Log for details.",
+              ),
+            );
+          }
+        }
+      } finally {
+        if (!this.endInterruptedExecution(execution)) {
+          execution.end(executionSuccess, Date.now());
+        }
+        if (stopRemainingCells && !this._interrupted) {
+          this._interrupted = deferred();
+        }
+        this._interrupted?.resolve();
+      }
     }
   }
 
@@ -227,34 +361,16 @@ export class NotebookController {
     execution: vscode.NotebookCellExecution,
   ): boolean {
     const interruption = this._interrupted;
-    if (!interruption && !this._disposed) {
+    if (
+      !interruption &&
+      !this._disposed &&
+      !this._cancellation?.token.isCancellationRequested
+    ) {
       return false;
     }
     execution.end(undefined, Date.now());
     interruption?.resolve();
     return true;
-  }
-
-  private appendRawOutput(
-    result: RunResult,
-    logs: LogLine[],
-    outputItems: vscode.NotebookCellOutputItem[],
-  ): void {
-    if (result.html5?.length) {
-      outputItems.push(
-        vscode.NotebookCellOutputItem.text(
-          result.html5,
-          "application/vnd.sas.ods.html5",
-        ),
-      );
-    }
-
-    outputItems.push(
-      vscode.NotebookCellOutputItem.json(
-        logs,
-        "application/vnd.sas.compute.log.lines",
-      ),
-    );
   }
 
   private _interrupt() {
