@@ -559,16 +559,6 @@ class ContentNavigator implements SubscriptionProvider {
       const profile = profileConfig.getProfileByName(
         profileConfig.getActiveProfile(),
       );
-      if (
-        this.sourceType !== ContentSourceType.SASServer ||
-        profile?.connectionType !== ConnectionType.Rest
-      ) {
-        throw new Error(
-          l10n.t(
-            "Opening dataset files requires SAS Server navigation with a REST connection.",
-          ),
-        );
-      }
 
       const itemPath = await this.contentDataProvider.getPathOfItem(item);
       const normalizedPath = itemPath?.replace(/\\/g, "/");
@@ -663,8 +653,8 @@ class ContentNavigator implements SubscriptionProvider {
     };
 
     try {
-      const localPath = uri.path;
-      const fileName = localPath.split("/").pop() || "";
+      const localPath = "local:" + uri.path;
+      const fileName = uri.path.split("/").pop() || "";
       const tmpFolderName = `local-table-${Date.now()}`;
 
       const openViewerUid = this.openDatasetViewers.get(localPath);
