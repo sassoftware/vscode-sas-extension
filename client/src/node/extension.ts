@@ -35,6 +35,10 @@ import { run, runRegion, runSelected } from "../commands/run";
 import { toggleLineComment } from "../commands/toggleLineComment";
 import { getAPI, getRestAPIs } from "../components/APIProvider";
 import { SASAuthProvider } from "../components/AuthProvider";
+import {
+  AutocompleteItem,
+  autocompleteCache,
+} from "../components/AutocompleteCache";
 import { installCAs } from "../components/CAHelper";
 import ContentNavigator from "../components/ContentNavigator";
 import { ContentSourceType } from "../components/ContentNavigator/types";
@@ -59,6 +63,7 @@ import { exportNotebook, saveOutput } from "../components/notebook/exporters";
 import { ConnectionType, hasActiveProfileChanged } from "../components/profile";
 import { SasTaskProvider } from "../components/tasks/SasTaskProvider";
 import { SAS_TASK_TYPE } from "../components/tasks/SasTasks";
+import { onDidChangeSession } from "../connection/session";
 
 let client: LanguageClient;
 
@@ -109,42 +114,47 @@ export function activate(context: ExtensionContext) {
       libId,
     }: {
       libId: string | null;
-    }): Promise<{ id: string; name: string; type: string }[]> => {
+    }): Promise<AutocompleteItem[]> => {
       try {
         if (libId) {
           const getTables = getAPI("getTables");
           if (!getTables) {
             return [];
           }
-          const library: LibraryItem = {
-            uid: libId,
-            id: libId,
-            name: libId,
-            type: "library",
-            readOnly: true,
-          };
-          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-          const tables = (await getTables(library)) as LibraryItem[];
-          return tables.map((table) => ({
-            id: table.id,
-            name: table.name,
-            type: "DATA",
-          }));
+
+          return await autocompleteCache.getTables(libId, async () => {
+            const library: LibraryItem = {
+              uid: libId,
+              id: libId,
+              name: libId,
+              type: "library",
+              readOnly: true,
+            };
+            // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+            const tables = (await getTables(library)) as LibraryItem[];
+            return tables.map((table) => ({
+              id: table.id,
+              name: table.name,
+              type: "DATA",
+            }));
+          });
         }
 
         const getLibraries = getAPI("getLibraries");
         if (!getLibraries) {
           return [];
         }
-        // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
-        const libraries = (await getLibraries()) as LibraryItem[];
-        return libraries.map((library) => ({
-          id: library.id,
-          name: library.name,
-          type: "LIBRARY",
-        }));
+
+        return await autocompleteCache.getLibraries(async () => {
+          // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+          const libraries = (await getLibraries()) as LibraryItem[];
+          return libraries.map((library) => ({
+            id: library.id,
+            name: library.name,
+            type: "LIBRARY",
+          }));
+        });
       } catch {
-        // no active connection, or the request failed - fall back to no library completions
         return [];
       }
     },
@@ -256,6 +266,7 @@ export function activate(context: ExtensionContext) {
         previousActiveProfile = currentActiveProfile;
 
         if (activeProfileChanged) {
+          autocompleteCache.clear();
           await triggerProfileUpdate();
           updateViewSettings();
 
@@ -298,6 +309,13 @@ export function activate(context: ExtensionContext) {
     ...sasDiagnostic.getSubscriptions(),
     commands.registerTextEditorCommand("SAS.toggleLineComment", (editor) => {
       toggleLineComment(editor, client);
+    }),
+    onDidChangeSession((reason) => {
+      if (reason === "establishing") {
+        autocompleteCache.onSessionEstablishing();
+      } else {
+        autocompleteCache.clear();
+      }
     }),
   );
 
@@ -380,6 +398,7 @@ async function triggerProfileUpdate(): Promise<void> {
 }
 
 export function deactivate(): Thenable<void> | undefined {
+  autocompleteCache.clear();
   if (!client) {
     return undefined;
   }
