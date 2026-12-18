@@ -24,7 +24,7 @@ Please make sure your submission passed the `lint`, `format:check` and `test` ta
 
 We want to ensure a consistent CHANGELOG for every release. Which means the title of your PR, often the first line of your commit message, should follow these general guidelines:
 
-- Begin with one of the approved prefixes: `feat:`, `fix:`, `chore:`, `doc:`, `revert:`
+- Begin with one of the approved prefixes: `feat:`, `fix:`, `chore:`, `docs:`, `revert:` and follow the expected format `fix: <description>`
 - Effectively describe the nature of the code change
 
 ### Creating a pull request description
