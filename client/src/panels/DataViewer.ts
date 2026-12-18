@@ -23,7 +23,8 @@ class DataViewer extends WebView {
       data: TableData;
       error?: Error;
     }>,
-    protected readonly fetchColumns: () => TableColumn[],
+    protected readonly fetchColumns: () =>
+      TableColumn[] | Promise<TableColumn[]>,
     protected readonly loadColumnProperties: (columnName: string) => void,
     protected readonly allowDownload: boolean = true,
     protected readonly getTableInfo: () => Promise<{

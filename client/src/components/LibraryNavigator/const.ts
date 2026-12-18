@@ -4,6 +4,13 @@ import { l10n } from "vscode";
 
 export const Messages = {
   ColumnFetchError: l10n.t("Unable to fetch columns for table {tableName}."),
+  CreatingLibrariesNotSupported: l10n.t(
+    "Creating libraries is not supported for this connection type",
+  ),
+  InvalidSASTable: l10n.t('Invalid SAS table URI: "{uri}".'),
+  MissingColumnHeaders: l10n.t("CSV response is missing column headers."),
+  NoActiveConnectionProfile: l10n.t("No active connection profile."),
+  RowMissingCells: l10n.t("CSV response is missing column headers."),
   TableDeletionError: l10n.t("Unable to delete table {tableName}."),
   TableDeletionWarning: l10n.t(
     "Are you sure you want to delete the selected table?",
@@ -35,3 +42,6 @@ export const Icons = {
 
 export const DefaultRecordLimit = 100;
 export const WorkLibraryId = "WORK";
+export const SASClinicalRepository = "sasclinicalrepository";
+export const ClinicalRepositoryInternalItems =
+  "/clinicalRepository/internal/repository/items";

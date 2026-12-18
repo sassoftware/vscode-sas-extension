@@ -3,15 +3,23 @@
 import { ProgressLocation, l10n, window } from "vscode";
 
 import type { SortModelItem } from "ag-grid-community";
+import axios from "axios";
 import { Writable } from "stream";
 
 import { stringArrayToCsvString } from "../utils/csv";
 import PaginatedResultSet from "./PaginatedResultSet";
-import { DefaultRecordLimit, Messages } from "./const";
 import {
+  ClinicalRepositoryInternalItems,
+  DefaultRecordLimit,
+  Messages,
+} from "./const";
+import {
+  CreateLibraryRequest,
+  GetLibrariesRequest,
   LibraryAdapter,
   LibraryItem,
   LibraryItemType,
+  TableColumn,
   TableData,
   TableQuery,
   TableRow,
@@ -21,14 +29,23 @@ const sortById = (a: LibraryItem, b: LibraryItem) => a.id.localeCompare(b.id);
 
 class LibraryModel {
   public constructor(protected libraryAdapter: LibraryAdapter | undefined) {}
-
-  public useAdapter(adapter: LibraryAdapter): void {
+  public temporaryLibraries = new Map<string, string>();
+  public dataViewInfo = new Map<
+    string,
+    {
+      itemId: string;
+      fileVersion?: string;
+      library?: string;
+    }
+  >();
+  public useAdapter(adapter: LibraryAdapter | undefined): void {
     this.libraryAdapter = adapter;
   }
 
   public getTableResultSet(
     item: LibraryItem,
   ): PaginatedResultSet<{ data: TableData; error?: Error }> {
+    const adapter = this.getLibraryAdapter();
     return new PaginatedResultSet<{ data: TableData; error?: Error }>(
       async (
         start: number,
@@ -36,17 +53,11 @@ class LibraryModel {
         sortModel: SortModelItem[],
         query: TableQuery | undefined,
       ) => {
-        await this.libraryAdapter.setup();
+        await adapter.setup();
         const limit = end - start + 1;
         try {
           return {
-            data: await this.libraryAdapter.getRows(
-              item,
-              start,
-              limit,
-              sortModel,
-              query,
-            ),
+            data: await adapter.getRows(item, start, limit, sortModel, query),
           };
         } catch (e) {
           const data: { data: TableData; error: Error } = {
@@ -63,10 +74,12 @@ class LibraryModel {
     fileStream: Writable,
     item: LibraryItem,
   ) {
-    await this.libraryAdapter.setup();
+    const adapter = this.getLibraryAdapter();
+    await adapter.setup();
+
     let offset = 0;
     const { rowCount: totalItemCount, maxNumberOfRowsToRead: limit } =
-      await this.libraryAdapter.getTableRowCount(item);
+      await adapter.getTableRowCount(item);
     let hasWrittenHeader: boolean = false;
 
     await window.withProgress(
@@ -83,21 +96,25 @@ class LibraryModel {
           return;
         });
         do {
-          const data = await this.libraryAdapter.getRowsAsCSV(
-            item,
-            offset,
-            limit,
-          );
+          const data = await adapter.getRowsAsCSV(item, offset, limit);
 
           const headers = data.rows.shift();
+          if (!headers?.columns) {
+            throw new Error(Messages.MissingColumnHeaders);
+          }
+
           if (!hasWrittenHeader) {
             fileStream.write(stringArrayToCsvString(headers.columns));
             hasWrittenHeader = true;
           }
 
-          data.rows.forEach((item: TableRow) =>
-            fileStream.write("\n" + stringArrayToCsvString(item.cells)),
-          );
+          data.rows.forEach((row: TableRow) => {
+            if (!row.cells) {
+              throw new Error(Messages.RowMissingCells);
+            }
+
+            fileStream.write("\n" + stringArrayToCsvString(row.cells));
+          });
 
           offset += limit;
         } while (offset < totalItemCount);
@@ -108,9 +125,10 @@ class LibraryModel {
   }
 
   public async fetchColumns(item: LibraryItem) {
-    await this.libraryAdapter.setup();
+    const adapter = this.getLibraryAdapter();
+    await adapter.setup();
     let offset = 0;
-    let items = [];
+    let items: TableColumn[] = [];
     let totalItemCount = Infinity;
     try {
       do {
@@ -136,11 +154,12 @@ class LibraryModel {
   }
 
   public async deleteTables(items: LibraryItem[]) {
+    const adapter = this.getLibraryAdapter();
     const failures: string[] = [];
 
     for (const item of items) {
       try {
-        await this.libraryAdapter.deleteTable(item);
+        await adapter.deleteTable(item);
       } catch {
         failures.push(item.uid);
       }
@@ -154,9 +173,10 @@ class LibraryModel {
   }
 
   public async getTableInfo(item: LibraryItem) {
-    if (this.libraryAdapter.getTableInfo) {
-      await this.libraryAdapter.setup();
-      return await this.libraryAdapter.getTableInfo(item);
+    const adapter = this.getLibraryAdapter();
+    if (adapter.getTableInfo) {
+      await adapter.setup();
+      return await adapter.getTableInfo(item);
     }
     throw new Error("Table properties not supported for this connection type");
   }
@@ -172,46 +192,145 @@ class LibraryModel {
     return await this.getTables(item);
   }
 
-  public async getLibraries(): Promise<LibraryItem[]> {
-    await this.libraryAdapter.setup();
+  public async getLibraries(
+    request?: GetLibrariesRequest,
+  ): Promise<LibraryItem[]> {
+    const adapter = this.getLibraryAdapter();
+    await adapter.setup();
 
     let offset = 0;
-    let items = [];
+    let items: LibraryItem[] = [];
     let totalItemCount = Infinity;
     do {
-      const data = await this.libraryAdapter.getLibraries(
+      const data = await adapter.getLibraries(
         offset,
         DefaultRecordLimit,
+        request?.sessionId,
       );
 
       items = [...items, ...data.items];
       totalItemCount = data.count;
       offset += DefaultRecordLimit;
     } while (offset < totalItemCount && totalItemCount !== -1);
+
+    if (request?.filter) {
+      items = items.filter(
+        (item: LibraryItem) =>
+          item.id === request.filter || item.name === request.filter,
+      );
+    }
 
     items.sort(sortById);
 
     return this.processItems(items, "library", undefined);
   }
 
+  public async createLibrary(request: CreateLibraryRequest): Promise<void> {
+    const adapter = this.getLibraryAdapter();
+    if (!adapter.createLibrary) {
+      throw new Error(Messages.CreatingLibrariesNotSupported);
+    }
+
+    await adapter.setup();
+    await adapter.createLibrary(request);
+  }
+
   public async getTables(item: LibraryItem): Promise<LibraryItem[]> {
-    await this.libraryAdapter.setup();
+    const adapter = this.getLibraryAdapter();
+    await adapter.setup();
 
     let offset = 0;
-    let items = [];
+    let items: LibraryItem[] = [];
     let totalItemCount = Infinity;
     do {
-      const data = await this.libraryAdapter.getTables(
-        item,
-        offset,
-        DefaultRecordLimit,
-      );
+      const data = await adapter.getTables(item, offset, DefaultRecordLimit);
       items = [...items, ...data.items];
       totalItemCount = data.count;
       offset += DefaultRecordLimit;
     } while (offset < totalItemCount && totalItemCount !== -1);
 
     return this.processItems(items, "table", item);
+  }
+
+  public getTempLibname(path: string): string {
+    // Check if the path already exists in our map
+    if (this.temporaryLibraries.has(path)) {
+      return this.temporaryLibraries.get(path)!;
+    }
+
+    // Get the next available tempLibSuffix
+    const lastLibname = [...this.temporaryLibraries.values()].pop();
+    const tempLibSuffix = lastLibname
+      ? Number.parseInt(lastLibname.slice(5), 10) + 1
+      : 1;
+
+    // Create a new libname and update our map
+    const newLibname = `_TEMP${tempLibSuffix}`;
+    this.temporaryLibraries.set(path, newLibname);
+
+    return newLibname;
+  }
+
+  public getDataViewInfo(uri: string) {
+    return this.dataViewInfo.get(uri);
+  }
+
+  public setDataViewInfo(
+    uri: string,
+    info: { itemId: string; fileVersion?: string; library?: string },
+  ): void {
+    this.dataViewInfo.set(uri, info);
+  }
+
+  public async invalidateStaleClinicalVersionLibraries(
+    sessionId: string,
+    itemId: string,
+    currentTabUri: string,
+    currentLibrary: string,
+  ) {
+    const adapter = this.libraryAdapter;
+    // The Clinical server can only copy one file version at a time,
+    // so multiple tabs of the same file at different versions are unsupported.
+    // Invalidate and delete old tab of old file version.
+    const staleEntries = [...this.dataViewInfo.entries()].filter(
+      ([tabUri, info]) => {
+        return info.itemId === itemId && tabUri !== currentTabUri;
+      },
+    );
+
+    for (const [staleTabUri, info] of staleEntries) {
+      if (
+        info.library &&
+        info.library !== currentLibrary &&
+        adapter?.deleteLibrary
+      ) {
+        await adapter.deleteLibrary({
+          sessionId,
+          library: info.library,
+        });
+      }
+      this.dataViewInfo.delete(staleTabUri);
+      this.temporaryLibraries.delete(staleTabUri);
+    }
+  }
+
+  public cleanupClinicalRepositoryDataView = async (uri: string) => {
+    const openedClinicalDataView = this.dataViewInfo.get(uri);
+    if (openedClinicalDataView) {
+      this.dataViewInfo.delete(uri);
+      const itemId = openedClinicalDataView.itemId;
+      const sessionId = uri.split("/").filter(Boolean)[3];
+      const url = `${ClinicalRepositoryInternalItems}/${itemId}/dataView`;
+      return axios.delete(url, { params: { sessionId } }).then(() => undefined);
+    }
+  };
+
+  private getLibraryAdapter(): LibraryAdapter {
+    if (!this.libraryAdapter) {
+      throw new Error(Messages.NoActiveConnectionProfile);
+    }
+
+    return this.libraryAdapter;
   }
 
   private processItems(

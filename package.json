@@ -16,6 +16,7 @@
     "vscode": "^1.89.0"
   },
   "activationEvents": [
+    "onStartupFinished",
     "onWebviewPanel:SASResultPanel",
     "onLanguage:sas",
     "onNotebook:sas-notebook"

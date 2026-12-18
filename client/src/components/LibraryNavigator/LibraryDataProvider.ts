@@ -18,17 +18,27 @@ import {
   TreeItemCollapsibleState,
   TreeView,
   Uri,
+  commands,
+  l10n,
   languages,
   window,
 } from "vscode";
 
 import { Writable } from "stream";
 
+import { getSession } from "../../connection";
 import { registerAPI } from "../APIProvider";
 import { SubscriptionProvider } from "../SubscriptionProvider";
 import LibraryModel from "./LibraryModel";
 import { Icons, Messages, WorkLibraryId } from "./const";
-import { LibraryAdapter, LibraryItem, LibraryType, TableType } from "./types";
+import {
+  CreateLibraryRequest,
+  GetLibrariesRequest,
+  LibraryAdapter,
+  LibraryItem,
+  LibraryType,
+  TableType,
+} from "./types";
 
 export const libraryItemMimeType =
   "application/vnd.code.tree.librarydataprovider";
@@ -46,7 +56,7 @@ class LibraryDataProvider
   public dropMimeTypes: string[] = [];
   public dragMimeTypes: string[] = [libraryItemMimeType, tableTextMimeType];
 
-  get onDidChangeTreeData(): Event<LibraryItem> {
+  get onDidChangeTreeData(): Event<LibraryItem | undefined> {
     return this._onDidChangeTreeData.event;
   }
 
@@ -74,7 +84,15 @@ class LibraryDataProvider
   }
 
   public getSubscriptions(): Disposable[] {
-    return [this._treeView, this._dropEditProvider];
+    return [
+      this._treeView,
+      this._dropEditProvider,
+      commands.registerCommand("SAS.getSessionId", () => this.getSessionId()),
+    ];
+  }
+
+  public getSessionId(): string | undefined {
+    return getSession().sessionId?.();
   }
 
   public handleDrag(
@@ -165,6 +183,53 @@ class LibraryDataProvider
     return this.model.getChildren(item);
   }
 
+  public getTempLibname(path: string) {
+    return this.model.getTempLibname(path);
+  }
+
+  public getDataViewInfo(uri: Uri) {
+    return this.model.getDataViewInfo(uri.toString());
+  }
+
+  public setDataViewInfo(
+    uri: Uri,
+    info: { itemId: string; fileVersion?: string; library?: string },
+  ): void {
+    this.model.setDataViewInfo(uri.toString(), info);
+  }
+
+  public invalidateStaleClinicalVersionLibraries(
+    itemId: string,
+    uri: Uri,
+    library: string,
+  ) {
+    const sessionId = uri.path.split("/").filter(Boolean)[3];
+    if (!sessionId) {
+      throw new Error(
+        l10n.t(Messages.InvalidSASTable, { uri: uri.toString() }),
+      );
+    }
+
+    return this.model.invalidateStaleClinicalVersionLibraries(
+      sessionId,
+      itemId,
+      uri.toString(),
+      library,
+    );
+  }
+
+  public cleanupClinicalRepositoryDataView(uri: string) {
+    void this.model.cleanupClinicalRepositoryDataView(uri);
+  }
+
+  public getLibraries(request: GetLibrariesRequest) {
+    return this.model.getLibraries(request);
+  }
+
+  public createLibrary(request: CreateLibraryRequest) {
+    return this.model.createLibrary(request);
+  }
+
   public writeTableContentsToStream(stream: Writable, item: LibraryItem) {
     return this.model.writeTableContentsToStream(stream, item);
   }
@@ -184,13 +249,17 @@ class LibraryDataProvider
     this._onDidChangeTreeData.fire(undefined);
   }
 
-  public useAdapter(libraryAdapter: LibraryAdapter): void {
+  public useAdapter(libraryAdapter: LibraryAdapter | undefined): void {
     this.model.useAdapter(libraryAdapter);
     this._onDidChangeTreeData.fire(undefined);
   }
 
   public async getTableInfo(item: LibraryItem) {
     return await this.model.getTableInfo(item);
+  }
+
+  public getTableResultSet(item: LibraryItem) {
+    return this.model.getTableResultSet(item);
   }
 
   public async fetchColumns(item: LibraryItem) {
