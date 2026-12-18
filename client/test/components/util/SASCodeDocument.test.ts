@@ -1012,9 +1012,7 @@ cas; caslib _all_ assign;
     const wrappedCode = sasCodeDoc.getWrappedCode();
 
     assert(
-      wrappedCode.includes(
-        "%let _SASPROGRAMDIR = %nrquote(%nrstr(/tmp));",
-      ),
+      wrappedCode.includes("%let _SASPROGRAMDIR = %nrquote(%nrstr(/tmp));"),
       "wrapped code should set _SASPROGRAMDIR for cells in a saved notebook",
     );
   });

@@ -94,8 +94,7 @@ describe("Notebook execution preparation", () => {
         notebook: Pick<vscode.NotebookDocument, "isUntitled"> = {
           isUntitled: false,
         },
-      ) =>
-        executeHandler(cells, notebook),
+      ) => executeHandler(cells, notebook),
     );
     return {
       provider,
@@ -121,10 +120,9 @@ describe("Notebook execution preparation", () => {
       createController("print('hello')");
     cleanOutput.returns(false);
 
-    await controller.executeHandler(
-      [{ document: { languageId: "python" } }],
-      { isUntitled: true },
-    );
+    await controller.executeHandler([{ document: { languageId: "python" } }], {
+      isUntitled: true,
+    });
 
     const submittedCode = session.run.firstCall.args[0];
     assert.ok(submittedCode.includes("%symdel _SASPROGRAMDIR / nowarn;"));
