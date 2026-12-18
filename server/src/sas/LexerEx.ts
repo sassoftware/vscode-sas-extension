@@ -3677,7 +3677,8 @@ export class LexerEx {
       totalLines,
       line,
       text,
-      token = null;
+      token = null,
+      endMatch: RegExpExecArray | null = null;
     const endExp =
       Lexer.isCards4[this.curr.name] || Lexer.isParmcards4[this.curr.name]
         ? /^;;;;/
@@ -3707,7 +3708,8 @@ export class LexerEx {
           text = this.model.getLine(line);
           //find ';;;;' and it must be the start of a line
           // or find ';'
-          if (endExp.test(text)) {
+          endMatch = endExp.exec(text);
+          if (endMatch) {
             break;
           } else {
             line++;
@@ -3716,11 +3718,17 @@ export class LexerEx {
 
         // FIXID S0890608: data in "datalines" statement does not change color when I input the SAS code in CE
         // No matter whether found, always returns cardsdata
-        line--;
         this.lexer.start.line = this.startLineForCardsData;
         this.lexer.start.column = 0;
-        this.lexer.curr.line = line;
-        this.lexer.curr.column = this.model.getLine(line).length;
+        // CARDS4 uses a line-start `;;;;` terminator, so keep its line-based handling.
+        if (endMatch && !/4$/i.test(this.curr.name)) {
+          this.lexer.curr.line = line;
+          this.lexer.curr.column = endMatch.index;
+        } else {
+          line--;
+          this.lexer.curr.line = line;
+          this.lexer.curr.column = this.model.getLine(line).length;
+        }
         //TODO: IMPROVE
         return this._changeCardsDataToken({
           type: Lexer.TOKEN_TYPES.CARDSDATA,

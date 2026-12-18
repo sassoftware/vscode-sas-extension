@@ -397,6 +397,11 @@ export const getParser =
           // datalines4 requires ;;;; to end
           continue;
         }
+        if (currentStatement.children[0].type === "cards-data") {
+          const cardsData = currentStatement.children[0];
+          cardsData.text =
+            cardsData.text.replace(/(?:\r?\n[ \t]*)+$/, "") + "\n";
+        }
         if (
           isStartingRegion(
             region ? [...parents, region] : parents,
