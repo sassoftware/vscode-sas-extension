@@ -50,7 +50,11 @@ const ColumnHeader = ({
       data-column-options-header="true"
       onContextMenuCapture={(event) => {
         event.preventDefault();
-        displayColumnMenu();
+        displayMenuForColumn(
+          api,
+          column,
+          event.currentTarget.getBoundingClientRect(),
+        );
         event.stopPropagation();
       }}
       role="presentation"
