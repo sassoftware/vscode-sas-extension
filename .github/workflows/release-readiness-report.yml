@@ -1,0 +1,81 @@
+name: Release Readiness Report
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_version:
+        description: "Release milestone (e.g. 1.23.0)"
+        required: true
+        type: string
+
+      end_date:
+        description: "End date (YYYY-MM-DD, optional)"
+        required: false
+        type: string
+
+  # Temporary trigger for PR testing.
+  # Remove before merging.
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+jobs:
+  release-readiness:
+    name: Generate Release Readiness Report
+
+    # Restrict PR testing to the designated feature branch.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.head_ref == 'pr-sinura-release-readiness-report' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
+
+    runs-on: ubuntu-latest
+
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CANDIDATE_VERSION: ${{ inputs.candidate_version || '1.22.0' }}
+      END_DATE: ${{ inputs.end_date }}
+      TARGET_BRANCH: main
+      ACTOR: ${{ github.actor }}
+      TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+
+    steps:
+      - name: Verify maintainer permissions
+        shell: bash
+        run: |
+          for USER in "$ACTOR" "$TRIGGERING_ACTOR"; do
+            ROLE=$(gh api \
+              "repos/$GITHUB_REPOSITORY/collaborators/$USER/permission" \
+              --jq '.role_name')
+
+            if [[ "$ROLE" != "admin" && "$ROLE" != "maintain" ]]; then
+              echo "::error::Only maintainers and administrators are authorized."
+              exit 1
+            fi
+          done
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install report dependencies
+        run: python3 -m pip install openpyxl==3.1.5
+
+      - name: Generate release readiness report
+        run: python3 .github/scripts/release-readiness-report.py
+
+      - name: Upload Excel report
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-readiness-${{ env.CANDIDATE_VERSION }}
+          path: release-readiness-report.xlsx
+          if-no-files-found: error
