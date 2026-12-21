@@ -274,6 +274,20 @@ export const getParser =
       type: "program",
       children: [],
     };
+    const getBlockStartingAt = (token: Token) => {
+      const block = syntaxProvider.getFoldingBlock(
+        token.start.line,
+        token.start.column,
+        true,
+        true,
+        true,
+      );
+      return block &&
+        block.startLine === token.start.line &&
+        block.startCol === token.start.column
+        ? block
+        : undefined;
+    };
     const parents: Region[] = [];
     let region: Region | undefined = undefined;
     let currentStatement: Statement | undefined = undefined;
@@ -309,18 +323,8 @@ export const getParser =
 
       //#region --- Check for block start: DATA, PROC, %MACRO
       if (node.type === "sec-keyword" || node.type === "macro-sec-keyword") {
-        const block = syntaxProvider.getFoldingBlock(
-          node.start.line,
-          node.start.column,
-          true,
-          true,
-          true,
-        );
-        if (
-          block &&
-          block.startLine === node.start.line &&
-          block.startCol === node.start.column
-        ) {
+        const block = getBlockStartingAt(node);
+        if (block) {
           if (region && hasParent([...parents, region], block)) {
             parents.push(region);
             parent = region;
@@ -399,8 +403,32 @@ export const getParser =
         }
         if (currentStatement.children[0].type === "cards-data") {
           const cardsData = currentStatement.children[0];
-          cardsData.text =
-            cardsData.text.replace(/(?:\r?\n[ \t]*)+$/, "") + "\n";
+          // Keep the terminator on its own line without touching the data.
+          // Data ends right before `;` (or at the end of the last line for
+          // `;;;;`), so an EOL is needed unless the last line is only the
+          // terminator's own indentation (or there is no data at all).
+          const isFour = /(cards|lines|datalines|parmcards)4/i.test(
+            (region && prevStatement?.name) ?? "",
+          );
+          // An empty `;;;;` section yields a reversed (end < start) range.
+          const hasData = cardsData.end.line >= cardsData.start.line;
+          if (!hasData) {
+            currentStatement.children[0] = { ...cardsData, text: "" };
+          } else {
+            // Drop the terminator line's own indentation; it is not data.
+            const text = cardsData.text.replace(/(^|\n)[ \t]+$/, "$1");
+            if (text !== cardsData.text) {
+              currentStatement.children[0] = { ...cardsData, text };
+            }
+            if (text !== "" && (isFour || !/(^|\n)$/.test(text))) {
+              currentStatement.children.splice(1, 0, {
+                type: "raw-data",
+                text: "\n",
+                start: cardsData.end,
+                end: cardsData.end,
+              });
+            }
+          }
         }
         if (
           isStartingRegion(
@@ -452,8 +480,15 @@ export const getParser =
           const hasCardsData = currentStatement.children.some(
             (token) => token.type === "cards-data",
           );
-          const minGapToPreserve = hasCardsData ? 2 : 1;
-          if (lineGap > minGapToPreserve) {
+          // The printer already puts a blank line before a DATA/PROC/%MACRO
+          // block; keeping the user's blank line after cards data as well
+          // would print two and add more on every format.
+          const printerAddsBlankLine =
+            hasCardsData &&
+            (nextToken.type === "sec-keyword" ||
+              nextToken.type === "macro-sec-keyword") &&
+            !!getBlockStartingAt(nextToken);
+          if (lineGap > 1 && !printerAddsBlankLine) {
             // preserve user explicit empty line
             currentStatement.children.push({
               type: "raw-data",
@@ -487,6 +522,16 @@ export const getParser =
         currentStatement = undefined;
       }
       //#endregion ---
+    }
+
+    if (currentStatement?.children[0]?.type === "cards-data") {
+      // Missing terminator: the final newline of the document is part of the
+      // data token, and the printer adds its own, so drop one to stay stable.
+      const [cardsData] = currentStatement.children;
+      currentStatement.children[0] = {
+        ...cardsData,
+        text: cardsData.text.replace(/\r?\n$/, ""),
+      };
     }
 
     return root;

@@ -3679,10 +3679,9 @@ export class LexerEx {
       text,
       token = null,
       endMatch: RegExpExecArray | null = null;
-    const endExp =
-      Lexer.isCards4[this.curr.name] || Lexer.isParmcards4[this.curr.name]
-        ? /^;;;;/
-        : /;/;
+    const isFourSemicolons =
+      Lexer.isCards4[this.curr.name] || Lexer.isParmcards4[this.curr.name];
+    const endExp = isFourSemicolons ? /^;;;;/ : /;/;
 
     if (this.cardsState === this.CARDS_STATE.IN_CMD) {
       token = this.getNext_();
@@ -3700,7 +3699,8 @@ export class LexerEx {
         //this line is data
         this.cardsState = this.CARDS_STATE.IN_DATA;
         //get data range
-        this.startLineForCardsData = token.start.line; //ignore blank lines
+        // data starts on the line after `cards;`, so leading blank records
+        // are part of the data token
         totalLines = this.model.getLineCount();
         line = token.start.line;
         text = "";
@@ -3721,7 +3721,7 @@ export class LexerEx {
         this.lexer.start.line = this.startLineForCardsData;
         this.lexer.start.column = 0;
         // CARDS4 uses a line-start `;;;;` terminator, so keep its line-based handling.
-        if (endMatch && !/4$/i.test(this.curr.name)) {
+        if (endMatch && !isFourSemicolons) {
           this.lexer.curr.line = line;
           this.lexer.curr.column = endMatch.index;
         } else {
