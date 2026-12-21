@@ -10,10 +10,6 @@ const repository =
 const token = process.env.GITHUB_TOKEN;
 const apiUrl = process.env.GITHUB_API_URL || "https://api.github.com";
 
-const releaseVersion = process.env.RELEASE_VERSION || "Not specified";
-
-const dryRun = process.argv.includes("--dry-run");
-
 const log = (message) => console.log(`[release-labels] ${message}`);
 
 async function request(path, method = "GET", body) {
@@ -111,19 +107,13 @@ async function getReadyForReleasePullRequests() {
 }
 
 async function updateLabels(pr) {
-  // Reuse previously fetched labels during dry runs.
-  if (dryRun) {
-    return pr.labels.some((label) => label.name === READY_LABEL)
-      ? "Would update"
-      : "Skipped";
-  }
-
   // Fetch the latest labels before performing actual updates.
   const labels = await getAllPages(`/issues/${pr.number}/labels`);
 
   const labelNames = labels.map((label) => label.name);
 
   if (!labelNames.includes(READY_LABEL)) {
+    log(`#${pr.number}: "${READY_LABEL}" label is no longer present.`);
     return "Skipped";
   }
 
@@ -132,6 +122,10 @@ async function updateLabels(pr) {
     await request(`/issues/${pr.number}/labels`, "POST", {
       labels: [RELEASED_LABEL],
     });
+
+    log(`#${pr.number}: Added "${RELEASED_LABEL}" label.`);
+  } else {
+    log(`#${pr.number}: "${RELEASED_LABEL}" label already exists.`);
   }
 
   await request(
@@ -139,16 +133,14 @@ async function updateLabels(pr) {
     "DELETE",
   );
 
+  log(`#${pr.number}: Removed "${READY_LABEL}" label.`);
+
   return "Updated";
 }
 
 function writeSummary(results) {
   const updated = results.filter(
     (result) => result.status === "Updated",
-  ).length;
-
-  const planned = results.filter(
-    (result) => result.status === "Would update",
   ).length;
 
   const skipped = results.filter(
@@ -160,22 +152,18 @@ function writeSummary(results) {
   const summary = [
     "## Post-Release Label Update",
     "",
-    `- **Release version:** ${releaseVersion}`,
-    `- **Mode:** ${dryRun ? "Dry run" : "Live"}`,
-    "",
     "| Metric | Count |",
     "| --- | ---: |",
     `| PRs identified | ${results.length} |`,
     `| Labels updated | ${updated} |`,
-    `| Would update | ${planned} |`,
     `| Skipped | ${skipped} |`,
     `| Failed | ${failed} |`,
     "",
-    "| Pull request | Status |",
-    "| --- | --- |",
+    "| Pull request | Status | Remarks |",
+    "| --- | --- | --- |",
     ...results.map(
-      ({ number, status }) =>
-        `| [#${number}](https://github.com/${repository}/pull/${number}) | ${status} |`,
+      ({ number, status, remarks }) =>
+        `| [#${number}](https://github.com/${repository}/pull/${number}) | ${status} | ${(remarks || "—").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\|/g, "\\|").replace(/\r?\n/g, " ")} |`,
     ),
     "",
   ].join("\n");
@@ -187,7 +175,6 @@ function writeSummary(results) {
   log("----------------------------------------");
   log(`PRs identified: ${results.length}`);
   log(`Labels updated: ${updated}`);
-  log(`Would update: ${planned}`);
   log(`Skipped: ${skipped}`);
   log(`Failed: ${failed}`);
   log("----------------------------------------");
@@ -196,22 +183,18 @@ function writeSummary(results) {
 }
 
 async function main() {
+  if (process.argv.length > 2) {
+    throw new Error("This script does not accept command-line arguments.");
+  }
+
   if (!token) {
     throw new Error("GITHUB_TOKEN is required.");
   }
 
-  log(`Release version: ${releaseVersion}`);
+  // Validate the target label before performing updates.
+  log(`Validating "${RELEASED_LABEL}" label...`);
 
-  if (dryRun) {
-    log("Dry-run mode enabled. No labels will be modified.");
-  }
-
-  // Validate the target label only during actual updates.
-  if (!dryRun) {
-    log(`Validating "${RELEASED_LABEL}" label...`);
-
-    await request(`/labels/${encodeURIComponent(RELEASED_LABEL)}`);
-  }
+  await request(`/labels/${encodeURIComponent(RELEASED_LABEL)}`);
 
   const pullRequests = await getReadyForReleasePullRequests();
 
@@ -220,7 +203,7 @@ async function main() {
   if (pullRequests.length === 0) {
     log("No eligible pull requests found.");
   } else {
-    log(dryRun ? "Previewing label updates..." : "Updating release labels...");
+    log("Updating release labels...");
   }
 
   const results = [];
@@ -241,6 +224,7 @@ async function main() {
       results.push({
         number: pr.number,
         status: "Failed",
+        remarks: error.message,
       });
     }
   }
@@ -252,11 +236,7 @@ async function main() {
     return;
   }
 
-  log(
-    dryRun
-      ? "Dry run completed successfully."
-      : "Release label update completed successfully.",
-  );
+  log("Release label update completed successfully.");
 }
 
 main().catch((error) => {
