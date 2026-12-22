@@ -11,6 +11,7 @@
   "dependencies": {
     "ag-grid-community": "^36.3.0",
     "ag-grid-react": "^36.3.0",
+    "@vscode/debugadapter": "^1.68.0",
     "axios": "^1.21.0",
     "highlight.js": "^11.12.0",
     "katex": "^0.18.11",
@@ -31,6 +32,7 @@
     "@types/uuid": "^11.0.0",
     "@types/vscode": "1.82.0",
     "@types/vscode-notebook-renderer": "^1.72.4",
+    "@vscode/debugprotocol": "^1.68.0",
     "@vscode/test-electron": "^2.5.2"
   }
 }
