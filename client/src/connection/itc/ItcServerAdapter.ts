@@ -285,6 +285,25 @@ class ItcServerAdapter implements ContentAdapter {
     return this.rootFolders;
   }
 
+  public async getTemporaryFolder(): Promise<ContentItem | undefined> {
+    // List "/" in SYSTEM mode so it isn't remapped to the user's home folder.
+    const { success, data } = await this.execute(ScriptActions.GetChildItems, {
+      path: "/",
+      fileNavigationCustomRootPath: this.fileNavigationCustomRootPath,
+      fileNavigationRoot: this.fileNavigationRoot || "USER",
+    });
+    const items: PowershellResponse[] | undefined = success ? data : undefined;
+    const tmpFolder = items?.find(
+      (item) => item.name === "tmp" && item.category === 0,
+    );
+    if (tmpFolder) {
+      return this.convertPowershellResponseToContentItem(tmpFolder);
+    }
+
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+    return await this.createNewFolder({ uri: "/" } as ContentItem, "tmp");
+  }
+
   public async getUriOfItem(item: ContentItem): Promise<Uri> {
     return item.vscUri;
   }
