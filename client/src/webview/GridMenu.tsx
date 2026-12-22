@@ -181,6 +181,7 @@ const GridMenu = ({
       )}
       <div
         className="ag-theme-sas ag-popup"
+        data-column-options-menu="true"
         // We rely on the menu being displayed/having width _first_ before being able to
         // calculate it's correct left position. This prevents actually showing the
         // menu to the user until we've figured that out. This prevents flashes of the

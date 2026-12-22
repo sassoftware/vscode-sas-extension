@@ -118,10 +118,51 @@ export const DataViewer = () => {
     () => dismissMenu(false),
     [dismissMenu],
   );
+  const handleMenuPointerDown = useCallback(
+    (event: PointerEvent) => {
+      if (
+        !columnMenu ||
+        (event.button !== 0 && event.button !== 2) ||
+        !(event.target instanceof Element) ||
+        event.target.closest("[data-column-options-menu]") ||
+        (event.button === 0 &&
+          event.target.closest("[data-column-options-trigger]"))
+      ) {
+        return;
+      }
+
+      dismissMenuWithoutFocus();
+    },
+    [columnMenu, dismissMenuWithoutFocus],
+  );
+  const handleMenuFocusIn = useCallback(
+    (event: FocusEvent) => {
+      if (
+        !columnMenu ||
+        !(event.target instanceof Element) ||
+        event.target.closest("[data-column-options-menu]") ||
+        event.target.closest("[data-column-options-trigger]")
+      ) {
+        return;
+      }
+
+      dismissMenuWithoutFocus();
+    },
+    [columnMenu, dismissMenuWithoutFocus],
+  );
   const handleWindowBlur = useCallback(() => {
     dismissMenuWithoutFocus();
     resetSelection();
   }, [dismissMenuWithoutFocus, resetSelection]);
+
+  useEffect(() => {
+    document.addEventListener("pointerdown", handleMenuPointerDown, true);
+    document.addEventListener("focusin", handleMenuFocusIn);
+    return () => {
+      document.removeEventListener("pointerdown", handleMenuPointerDown, true);
+      document.removeEventListener("focusin", handleMenuFocusIn);
+    };
+  }, [handleMenuPointerDown, handleMenuFocusIn]);
 
   const panelMessageHandler = useCallback(
     (event: MessageEvent) => {
