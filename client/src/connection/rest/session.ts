@@ -4,7 +4,9 @@ import { l10n } from "vscode";
 
 import { AxiosRequestConfig, AxiosResponse } from "axios";
 
+import type { OnLogFn } from "..";
 import {
+  JobLogCollection,
   JobRequest,
   JobsApiAxiosParamCreator,
   Link,
@@ -22,6 +24,10 @@ import {
   stateOptions,
 } from "./common";
 import { ComputeJob } from "./job";
+
+/** First line of every debugger submission; the user's code follows it */
+export const DEBUGGER_OPTIONS_STATEMENT =
+  "options dsoptions=ldebug notes source;";
 
 export class ComputeSession extends Compute {
   api; //Session api
@@ -179,6 +185,62 @@ export class ComputeSession extends Compute {
 
     //Now create the job object
     return ComputeJob.fromResponse(resp);
+  }
+
+  async executeDebuggerCode(code: string, onLog: OnLogFn): Promise<string> {
+    return this.executeAndWait(
+      [
+        "resetline;",
+        DEBUGGER_OPTIONS_STATEMENT,
+        ...code.split(/\r?\n/),
+        "describe _all_; /*hideInLog*/",
+        "examine _all_; /*hideInLog*/",
+      ],
+      onLog,
+    );
+  }
+
+  async executeDebuggerCommand(
+    command: string,
+    checkVariableChanges: boolean,
+    onLog: OnLogFn,
+  ): Promise<string> {
+    const sasCode = [command];
+    if (checkVariableChanges) {
+      sasCode.push("examine _all_; /*hideInLog*/");
+    }
+    return this.executeAndWait(sasCode, onLog);
+  }
+
+  /**
+   * Run code and resolve with the job ID once the job has finished.
+   */
+  private async executeAndWait(
+    code: string[],
+    onLog: OnLogFn,
+  ): Promise<string> {
+    const job = await this.execute({ code });
+
+    let state = await job.getState();
+    while (!(await job.isDone(state))) {
+      state = await job.getState({ wait: 5, onChange: true });
+    }
+
+    let response = await job.logs.getJobLog({
+      sessionId: this.sessionId,
+      jobId: job.id,
+      start: 0,
+    });
+    while (true) {
+      onLog(response.data.items);
+      const nextLink = response.data.links?.find((link) => link.rel === "next");
+      if (!nextLink) {
+        break;
+      }
+      response = await job.requestLink<JobLogCollection>(nextLink);
+    }
+
+    return job.id;
   }
 
   /**
