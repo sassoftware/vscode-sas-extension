@@ -30,6 +30,7 @@ export interface SASCodeDocumentParameters {
   selectedCode: string;
   uri?: string;
   fileName?: string;
+  isUntitledNotebook?: boolean;
   selections?: ReadonlyArray<{
     start: { line: number; character: number };
     end: { line: number; character: number };
@@ -178,6 +179,10 @@ export class SASCodeDocument {
     );
   }
 
+  private isUntitledUri(uri: string | undefined): boolean {
+    return uri !== undefined && Uri.parse(uri).scheme === "untitled";
+  }
+
   private quoteSasMacroValue(value: string): string {
     return value.replace(/%/g, "%%").replace(/[()'"]/g, "%$&");
   }
@@ -213,12 +218,15 @@ export class SASCodeDocument {
 
   private wrapCodeWithSASProgramDir(code: string): string {
     // SAS Content files have no readable parent folder without an extra
-    // service call, which isn't possible during session init (LOCKDOWN);
-    if (this.isSasContentUri(this.parameters.uri)) {
-      return "%symdel _SASPROGRAMDIR / nowarn;\n" + code;
-    }
-
-    if (this.parameters.fileName === undefined) {
+    // service call, which isn't possible during session init (LOCKDOWN).
+    // Untitled documents have no filesystem directory, including cells in an
+    // untitled notebook.
+    if (
+      this.isSasContentUri(this.parameters.uri) ||
+      this.isUntitledUri(this.parameters.uri) ||
+      this.parameters.isUntitledNotebook ||
+      this.parameters.fileName === undefined
+    ) {
       return "%symdel _SASPROGRAMDIR / nowarn;\n" + code;
     }
 
