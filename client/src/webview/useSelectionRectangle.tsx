@@ -129,6 +129,7 @@ export const useSelectionRectangle = ({
       lastRowIndex < firstRowIndex
     ) {
       displayClipboardError();
+      return;
     }
 
     // 3. Extract relevant row data
@@ -235,15 +236,17 @@ export const useSelectionRectangle = ({
   };
 
   const getClosestRow = (target: Target) => {
-    const firstCell = target.closest(".ag-cell");
-    const firstRow = firstCell && firstCell.closest("[row-index]");
-    if (!firstCell || !firstRow) {
+    // Handling the row independently in case the selection rectangle is over empty space to the
+    // right of the last column.
+    const firstRow = target.closest("[row-index]");
+    if (!firstRow) {
       return { row: -1, column: -1 };
     }
+    const firstCell = target.closest(".ag-cell");
 
     // NOTE: columns are 1-indexed, rows are 0-indexed
     return {
-      column: parseInt(firstCell.getAttribute("aria-colindex") ?? "-1", 10),
+      column: parseInt(firstCell?.getAttribute("aria-colindex") ?? "-1", 10),
       row: parseInt(firstRow.getAttribute("row-index") ?? "-1", 10),
     };
   };
