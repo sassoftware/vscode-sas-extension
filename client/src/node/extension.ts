@@ -53,6 +53,7 @@ import {
 } from "../components/StatusBarItem";
 import { LogTokensProvider, legend } from "../components/logViewer";
 import { sasDiagnostic } from "../components/logViewer/sasDiagnostics";
+import { CellLog } from "../components/notebook/CellLog";
 import { NotebookController } from "../components/notebook/Controller";
 import { NotebookSerializer } from "../components/notebook/Serializer";
 import { exportNotebook, saveOutput } from "../components/notebook/exporters";
@@ -192,6 +193,7 @@ export function activate(context: ExtensionContext) {
   });
 
   let previousActiveProfile = profileConfig.getActiveProfileSnapshot();
+  const cellLog = new CellLog();
 
   context.subscriptions.push(
     commands.registerCommand("SAS.run", async () => {
@@ -287,7 +289,8 @@ export function activate(context: ExtensionContext) {
       "sas-notebook",
       new NotebookSerializer(),
     ),
-    new NotebookController(client),
+    cellLog,
+    new NotebookController(client, (cell, logs) => cellLog.refresh(cell, logs)),
     commands.registerCommand("SAS.notebook.new", newSASNotebook),
     commands.registerCommand("SAS.file.new", newSASFile),
     commands.registerCommand("SAS.notebook.export", () =>

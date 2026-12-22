@@ -4,10 +4,27 @@ import * as vscode from "vscode";
 
 import { TextDecoder, TextEncoder } from "util";
 
+import type { LogLine } from "../../connection";
+
+export const SAS_LOG_METADATA_KEY = "sasExecutionLog";
+
+export const SUPPORTED_CELL_LANGUAGES = ["sas", "sql", "r", "python"];
+
+export function getStoredSasLog(
+  cell: vscode.NotebookCell,
+): LogLine[] | undefined {
+  if (!SUPPORTED_CELL_LANGUAGES.includes(cell.document.languageId)) {
+    return undefined;
+  }
+  const logs = cell.metadata?.[SAS_LOG_METADATA_KEY];
+  return Array.isArray(logs) ? logs : undefined;
+}
+
 interface RawNotebookCell {
   language: string;
   value: string;
   kind: vscode.NotebookCellKind;
+  sasExecutionLog?: LogLine[];
   outputs?: {
     items: {
       data: string;
@@ -47,6 +64,15 @@ export class NotebookSerializer implements vscode.NotebookSerializer {
             ),
         );
       }
+      if (
+        SUPPORTED_CELL_LANGUAGES.includes(item.language) &&
+        Array.isArray(item.sasExecutionLog)
+      ) {
+        cell.metadata = {
+          ...cell.metadata,
+          [SAS_LOG_METADATA_KEY]: item.sasExecutionLog,
+        };
+      }
       return cell;
     });
 
@@ -69,6 +95,12 @@ export class NotebookSerializer implements vscode.NotebookSerializer {
             mime: item.mime,
           })),
         }));
+      }
+      if (
+        SUPPORTED_CELL_LANGUAGES.includes(cell.languageId) &&
+        Array.isArray(cell.metadata?.[SAS_LOG_METADATA_KEY])
+      ) {
+        content.sasExecutionLog = cell.metadata[SAS_LOG_METADATA_KEY];
       }
       contents.push(content);
     }
