@@ -25,6 +25,7 @@ import {
 import { Writable } from "stream";
 
 import { registerAPI } from "../APIProvider";
+import { autocompleteCache } from "../AutocompleteCache";
 import { SubscriptionProvider } from "../SubscriptionProvider";
 import LibraryModel from "./LibraryModel";
 import { Icons, Messages, WorkLibraryId } from "./const";
@@ -170,8 +171,18 @@ class LibraryDataProvider
   }
 
   public async deleteTables(items: LibraryItem[]): Promise<void> {
-    await this.model.deleteTables(items);
-    this._onDidChangeTreeData.fire(undefined);
+    try {
+      await this.model.deleteTables(items);
+      this._onDidChangeTreeData.fire(undefined);
+    } finally {
+      for (const item of items) {
+        if (item.library) {
+          autocompleteCache.invalidateTables(item.library);
+        } else {
+          autocompleteCache.invalidate();
+        }
+      }
+    }
   }
 
   public watch(): Disposable {
@@ -186,6 +197,7 @@ class LibraryDataProvider
 
   public useAdapter(libraryAdapter: LibraryAdapter): void {
     this.model.useAdapter(libraryAdapter);
+    autocompleteCache.invalidate();
     this._onDidChangeTreeData.fire(undefined);
   }
 

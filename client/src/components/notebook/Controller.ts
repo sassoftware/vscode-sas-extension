@@ -5,6 +5,7 @@ import type { BaseLanguageClient } from "vscode-languageclient";
 
 import { LogLine, RunResult } from "../../connection";
 import { getSession } from "../../connection";
+import { autocompleteCache } from "../AutocompleteCache";
 import { SASCodeDocument } from "../utils/SASCodeDocument";
 import { getCodeDocumentConstructionParameters } from "../utils/SASCodeDocumentHelper";
 import { Deferred, deferred } from "../utils/deferred";
@@ -128,6 +129,7 @@ export class NotebookController {
           baseDirectory: codeDoc.getBaseDirectory(),
         });
       } finally {
+        autocompleteCache.invalidate();
         this._running = false;
         collecting = false;
       }

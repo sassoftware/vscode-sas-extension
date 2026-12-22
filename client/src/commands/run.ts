@@ -14,6 +14,7 @@ import type { BaseLanguageClient } from "vscode-languageclient";
 
 import { basename, extname } from "path";
 
+import { autocompleteCache } from "../components/AutocompleteCache";
 import { showResult } from "../components/ResultPanel";
 import {
   appendExecutionLogFn,
@@ -154,6 +155,9 @@ async function runCode(selected?: boolean, uri?: Uri) {
           if (outputHtml && results.html5) {
             showResult(results.html5, uri);
           }
+        })
+        .finally(() => {
+          autocompleteCache.invalidate();
         });
     },
   );
@@ -273,6 +277,9 @@ async function _runTask(
               l10n.t("Result: {result}", { result: taskLabel }),
             );
           }
+        })
+        .finally(() => {
+          autocompleteCache.invalidate();
         });
 }
 
