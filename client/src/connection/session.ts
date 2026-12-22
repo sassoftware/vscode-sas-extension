@@ -37,10 +37,17 @@ export abstract class Session {
     // If we already have a connection promise we're awaiting, lets use that.
     // Otherwise, establish a new connection
     this._connectionPromise ||= this.establishConnection();
+    const connect = async () => {
+      try {
+        return await this._connectionPromise;
+      } finally {
+        // Clear on success or failure so a failed connection isn't reused
+        this._connectionPromise = undefined;
+      }
+    };
+
     if (silent) {
-      const resolvedData = await this._connectionPromise;
-      this._connectionPromise = undefined;
-      return resolvedData;
+      return connect();
     }
 
     await window.withProgress(
@@ -48,11 +55,7 @@ export abstract class Session {
         location: ProgressLocation.Notification,
         title: l10n.t("Connecting to SAS session..."),
       },
-      async () => {
-        const resolvedData = await this._connectionPromise;
-        this._connectionPromise = undefined;
-        return resolvedData;
-      },
+      connect,
     );
   }
 
