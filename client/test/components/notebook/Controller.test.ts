@@ -22,6 +22,8 @@ describe("Notebook execution preparation", () => {
       dispose: sinon.stub(),
       createNotebookCellExecution: sinon.stub().returns(execution),
     };
+    const showErrorMessage = sinon.stub();
+    const registerController = sinon.stub().returns(controller);
     const session: {
       setup: sinon.SinonStub;
       run: sinon.SinonStub;
@@ -34,6 +36,7 @@ describe("Notebook execution preparation", () => {
       onExecutionLogFn: undefined,
     };
     const prepare = sinon.stub().resolves("prepared notebook code");
+    const wrapCode = sinon.stub().returns("original notebook code");
     const cleanOutput = sinon.stub().returns(true);
     const progress = sinon.stub().callsFake((_options, task) => task());
     class CodeDocument {
@@ -41,9 +44,7 @@ describe("Notebook execution preparation", () => {
       getPythonAutodisplayId() {
         return undefined;
       }
-      getWrappedCode() {
-        return "original notebook code";
-      }
+      getWrappedCode = wrapCode;
       getBaseDirectory() {
         return "/notebook";
       }
@@ -60,9 +61,9 @@ describe("Notebook execution preparation", () => {
           NotebookCellOutput: vscode.NotebookCellOutput,
           NotebookCellOutputItem: vscode.NotebookCellOutputItem,
           notebooks: {
-            createNotebookController: sinon.stub().returns(controller),
+            createNotebookController: registerController,
           },
-          window: { withProgress: progress, showErrorMessage: sinon.stub() },
+          window: { withProgress: progress, showErrorMessage },
         },
         "../../connection": { getSession: () => session },
         "../utils/SASCodeDocument": {
@@ -96,8 +97,191 @@ describe("Notebook execution preparation", () => {
       cleanOutput,
       progress,
       client,
+      showErrorMessage,
+      registerController,
+      wrapCode,
     };
   }
+
+  it("registers the supported languages and execution handlers", () => {
+    const { controller, registerController } = createController();
+    assert.strictEqual(registerController.callCount, 1);
+    const registered = controller as unknown as vscode.NotebookController;
+    assert.strictEqual(registered.supportsExecutionOrder, true);
+    assert.deepStrictEqual(registered.supportedLanguages, [
+      "sas",
+      "sql",
+      "python",
+      "r",
+    ]);
+    assert.strictEqual(typeof registered.executeHandler, "function");
+    assert.strictEqual(typeof registered.interruptHandler, "function");
+  });
+
+  it("runs cells sequentially with distinct execution orders and owned HTML/log output", async () => {
+    const { controller, session, execution, wrapCode } = createController();
+    wrapCode.onFirstCall().returns("data first; run;");
+    wrapCode.onSecondCall().returns("data second; run;");
+    const secondExecution = {
+      ...execution,
+      start: sinon.stub(),
+      clearOutput: sinon.stub(),
+      replaceOutput: sinon.stub(),
+      end: sinon.stub(),
+    };
+    controller.createNotebookCellExecution
+      .onSecondCall()
+      .returns(secondExecution);
+    const cells = [
+      { document: { languageId: "sas" } },
+      { document: { languageId: "sas" } },
+    ];
+    const runOrder: string[] = [];
+    let finishFirst!: (result: { html5: string }) => void;
+    session.run.onFirstCall().callsFake(() => {
+      runOrder.push("first:start");
+      session.onExecutionLogFn?.([{ type: "note", line: "NOTE: first ran" }]);
+      return new Promise((resolve) => {
+        finishFirst = resolve;
+      });
+    });
+    session.run.onSecondCall().callsFake(async () => {
+      runOrder.push("second:start");
+      session.onExecutionLogFn?.([{ type: "note", line: "NOTE: second ran" }]);
+      runOrder.push("second:finish");
+      return {};
+    });
+    const pending = controller.executeHandler(cells);
+    await Promise.resolve();
+    await Promise.resolve();
+    try {
+      assert.strictEqual(session.run.callCount, 1);
+      assert.strictEqual(controller.createNotebookCellExecution.callCount, 1);
+    } finally {
+      runOrder.push("first:finish");
+      finishFirst({ html5: "<table>first result</table>" });
+      await pending;
+    }
+    assert.strictEqual(session.setup.callCount, 1);
+    assert.strictEqual(session.run.callCount, 2);
+    assert.strictEqual(session.run.firstCall.args[0], "data first; run;");
+    assert.strictEqual(session.run.secondCall.args[0], "data second; run;");
+    assert.deepStrictEqual(runOrder, [
+      "first:start",
+      "first:finish",
+      "second:start",
+      "second:finish",
+    ]);
+    assert.deepStrictEqual(
+      [execution, secondExecution].map(
+        (item) =>
+          (item as unknown as vscode.NotebookCellExecution).executionOrder,
+      ),
+      [1, 2],
+    );
+    assert.strictEqual(
+      controller.createNotebookCellExecution.firstCall.args[0],
+      cells[0],
+    );
+    assert.strictEqual(
+      controller.createNotebookCellExecution.secondCall.args[0],
+      cells[1],
+    );
+    for (const item of [execution, secondExecution]) {
+      assert.strictEqual(item.start.callCount, 1);
+      assert.strictEqual(item.clearOutput.callCount, 1);
+      assert.strictEqual(item.end.callCount, 1);
+      assert.strictEqual(item.end.firstCall.args[0], true);
+    }
+    const firstItems = execution.replaceOutput.firstCall.args[0][0].items;
+    assert.deepStrictEqual(
+      firstItems.map((item: vscode.NotebookCellOutputItem) => item.mime),
+      [
+        "application/vnd.sas.ods.html5",
+        "application/vnd.sas.compute.log.lines",
+      ],
+    );
+    assert.strictEqual(
+      new TextDecoder().decode(firstItems[0].data),
+      "<table>first result</table>",
+    );
+    assert.deepStrictEqual(
+      JSON.parse(new TextDecoder().decode(firstItems[1].data)),
+      [{ type: "note", line: "NOTE: first ran" }],
+    );
+    const secondItems =
+      secondExecution.replaceOutput.firstCall.args[0][0].items;
+    assert.deepStrictEqual(
+      secondItems.map((item: vscode.NotebookCellOutputItem) => item.mime),
+      ["application/vnd.sas.compute.log.lines"],
+    );
+    assert.deepStrictEqual(
+      JSON.parse(new TextDecoder().decode(secondItems[0].data)),
+      [{ type: "note", line: "NOTE: second ran" }],
+    );
+  });
+
+  it("shows setup failures without starting any cell executions", async () => {
+    const { controller, session, showErrorMessage } = createController();
+    const failure = new Error("Unable to connect to SAS");
+    session.setup.rejects(failure);
+    await controller.executeHandler([{ document: { languageId: "sas" } }]);
+    assert.strictEqual(showErrorMessage.callCount, 1);
+    assert.strictEqual(showErrorMessage.firstCall.args[0], failure.message);
+    assert.strictEqual(session.run.callCount, 0);
+    assert.strictEqual(controller.createNotebookCellExecution.callCount, 0);
+  });
+
+  it("marks a failed cell unsuccessful and skips later cells in the same batch", async () => {
+    const { controller, session, execution } = createController();
+    session.run.rejects(new Error("SAS execution failed"));
+    await controller.executeHandler([
+      { document: { languageId: "sas" } },
+      { document: { languageId: "sas" } },
+    ]);
+    assert.strictEqual(session.setup.callCount, 1);
+    assert.strictEqual(session.run.callCount, 1);
+    assert.strictEqual(controller.createNotebookCellExecution.callCount, 1);
+    assert.strictEqual(execution.end.callCount, 1);
+    assert.strictEqual(execution.end.firstCall.args[0], false);
+    const item = execution.replaceOutput.firstCall.args[0][0].items[0];
+    assert.strictEqual(item.mime, "application/vnd.code.notebook.error");
+    assert.strictEqual(
+      JSON.parse(new TextDecoder().decode(item.data)).message,
+      "SAS execution failed",
+    );
+  });
+
+  it("reports cancellation progress and skips remaining cells in the interrupted batch", async () => {
+    const { controller, session, execution, progress } = createController();
+    let finishRun!: (result: object) => void;
+    session.run.returns(
+      new Promise((resolve) => {
+        finishRun = resolve;
+      }),
+    );
+    const pending = controller.executeHandler([
+      { document: { languageId: "sas" } },
+      { document: { languageId: "sas" } },
+    ]);
+    await Promise.resolve();
+    await Promise.resolve();
+    try {
+      sinon.assert.callOrder(session.setup, session.run);
+      controller.interruptHandler();
+      assert.strictEqual(session.cancel.callCount, 1);
+      assert.strictEqual(progress.firstCall.args[0].title, "Cancelling job...");
+    } finally {
+      finishRun({ html5: "" });
+      await pending;
+    }
+    await progress.firstCall.returnValue;
+    assert.strictEqual(session.run.callCount, 1);
+    assert.strictEqual(controller.createNotebookCellExecution.callCount, 1);
+    assert.strictEqual(execution.end.callCount, 1);
+    // Current main deliberately leaves interrupted execution status unset.
+    assert.strictEqual(execution.end.firstCall.args[0], undefined);
+  });
 
   it("does not prepare code or start a session during construction", () => {
     const { prepare, session } = createController();

@@ -60,13 +60,15 @@ function getExistingProfile<T extends Profile>(name: string): T {
 }
 
 describe("Profiles", async function () {
+  const testConfigurationTarget = ConfigurationTarget.Global;
+
   before(async () => {
     await workspace
       .getConfiguration(EXTENSION_CONFIG_KEY)
       .update(
         EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
         undefined,
-        ConfigurationTarget.Global,
+        testConfigurationTarget,
       );
     testProfileClientId = {
       activeProfile: "",
@@ -165,6 +167,16 @@ describe("Profiles", async function () {
     };
   });
 
+  beforeEach(async () => {
+    await workspace
+      .getConfiguration(EXTENSION_CONFIG_KEY)
+      .update(
+        EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
+        { activeProfile: "", profiles: {} },
+        testConfigurationTarget,
+      );
+  });
+
   afterEach(async () => {
     if (testProfileName) {
       testProfileName = "";
@@ -182,7 +194,7 @@ describe("Profiles", async function () {
         .update(
           EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
           legacyProfile,
-          ConfigurationTarget.Global,
+          testConfigurationTarget,
         );
     });
 
@@ -192,7 +204,7 @@ describe("Profiles", async function () {
         .update(
           EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
           undefined,
-          ConfigurationTarget.Global,
+          testConfigurationTarget,
         );
     });
 
@@ -302,7 +314,7 @@ describe("Profiles", async function () {
         .update(
           EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
           testProfileClientId,
-          ConfigurationTarget.Global,
+          testConfigurationTarget,
         );
     });
 
@@ -469,7 +481,7 @@ describe("Profiles", async function () {
         .update(
           EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
           testEmptyProfile,
-          ConfigurationTarget.Global,
+          testConfigurationTarget,
         );
     });
     describe("CRUD Operations", async function () {
@@ -547,7 +559,7 @@ describe("Profiles", async function () {
           .update(
             EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
             newProfileSetting,
-            ConfigurationTarget.Global,
+            testConfigurationTarget,
           );
         // get profile after settings update
         testProfile = getExistingProfile<ViyaProfile>(testProfileName);
@@ -603,7 +615,7 @@ describe("Profiles", async function () {
         .update(
           EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
           testOverloadedProfile,
-          ConfigurationTarget.Global,
+          testConfigurationTarget,
         );
     });
     describe("Validate Profiles", async function () {
@@ -674,7 +686,7 @@ describe("Profiles", async function () {
         .update(
           EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
           testSSHProfile,
-          ConfigurationTarget.Global,
+          testConfigurationTarget,
         );
     });
     describe("CRUD Operations", async function () {
@@ -751,7 +763,7 @@ describe("Profiles", async function () {
         .update(
           EXTENSION_DEFINE_PROFILES_CONFIG_KEY,
           testCOMProfile,
-          ConfigurationTarget.Global,
+          testConfigurationTarget,
         );
     });
     describe("CRUD Operations", async function () {

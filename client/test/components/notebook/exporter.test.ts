@@ -72,4 +72,149 @@ describe("export notebook", () => {
     await vscode.commands.executeCommand("SAS.notebook.export");
     assert.strictEqual(writeFileFn.called, false);
   });
+
+  it("exports mixed Markdown and Python notebook cells as HTML", async () => {
+    const notebook = await openOutputTestNotebook([
+      new vscode.NotebookCellData(
+        vscode.NotebookCellKind.Markup,
+        "# Results\n\nA **summary**.",
+        "markdown",
+      ),
+      new vscode.NotebookCellData(
+        vscode.NotebookCellKind.Code,
+        "value = 1",
+        "python",
+      ),
+    ]);
+    const uri = vscode.Uri.file("/results.html");
+    showQuickPickStub.resolves({
+      label: "HTML",
+      description: "Export as HTML file",
+      format: "html",
+      extension: "html",
+    });
+    showSaveDialogStub.resolves(uri);
+
+    await vscode.commands.executeCommand("SAS.notebook.export");
+
+    assert.strictEqual(writeFileFn.calledOnce, true);
+    assert.strictEqual(writeFileFn.firstCall.args[0], uri);
+    const html = new TextDecoder().decode(writeFileFn.firstCall.args[1]);
+    assert.ok(html.includes('<div class="markdown-cell">'));
+    assert.ok(html.includes("<h1>Results</h1>"));
+    assert.ok(html.includes('<div class="languageId">python</div>'));
+    assert.ok(html.includes("value"));
+    assert.ok(!html.includes("${content}"));
+    assert.strictEqual(notebook.getCells().length, 2);
+  });
+
+  it("saves Buffer-backed ODS output from the selected cell with an HTML filename", async () => {
+    setActiveOutputCell([
+      {
+        mime: "application/vnd.sas.ods.html5",
+        data: Buffer.from("<html><body>table output</body></html>"),
+      },
+    ]);
+    const uri = vscode.Uri.file("/saved-output.html");
+    showQuickPickStub.resolves({ label: "Save ODS HTML", outputType: "html" });
+    showSaveDialogStub.resolves(uri);
+
+    await vscode.commands.executeCommand("SAS.notebook.saveOutput");
+
+    assert.strictEqual(writeFileFn.calledOnce, true);
+    assert.strictEqual(writeFileFn.firstCall.args[0], uri);
+    assert.strictEqual(
+      new TextDecoder().decode(writeFileFn.firstCall.args[1]),
+      "<html><body>table output</body></html>",
+    );
+    const quickPickItems = showQuickPickStub.firstCall.args[0] as {
+      label: string;
+      outputType: string;
+    }[];
+    assert.deepStrictEqual(quickPickItems, [
+      { label: "Save ODS HTML", outputType: "html" },
+    ]);
+    assert.strictEqual(
+      showSaveDialogStub.firstCall.args[0].filters.HTML[0],
+      "html",
+    );
+  });
+
+  it("saves Buffer-backed compute logs as newline-delimited text", async () => {
+    setActiveOutputCell([
+      {
+        mime: "application/vnd.sas.compute.log.lines",
+        data: Buffer.from(
+          JSON.stringify([
+            { line: "NOTE: First", type: "note" },
+            { line: "WARNING: Second", type: "warning" },
+          ]),
+        ),
+      },
+    ]);
+    const uri = vscode.Uri.file("/saved-output.log");
+    showQuickPickStub.resolves({ label: "Save Log", outputType: "log" });
+    showSaveDialogStub.resolves(uri);
+
+    await vscode.commands.executeCommand("SAS.notebook.saveOutput");
+
+    assert.strictEqual(writeFileFn.calledOnce, true);
+    assert.strictEqual(writeFileFn.firstCall.args[0], uri);
+    assert.strictEqual(
+      new TextDecoder().decode(writeFileFn.firstCall.args[1]),
+      "NOTE: First\nWARNING: Second",
+    );
+    assert.strictEqual(
+      showSaveDialogStub.firstCall.args[0].filters.LOG[0],
+      "log",
+    );
+  });
+
+  it("reports malformed compute logs without opening a save dialog", async () => {
+    setActiveOutputCell([
+      {
+        mime: "application/vnd.sas.compute.log.lines",
+        data: new TextEncoder().encode("not-json"),
+      },
+    ]);
+    const showErrorMessageStub = sinon.stub(vscode.window, "showErrorMessage");
+    showQuickPickStub.resolves({ label: "Save Log", outputType: "log" });
+
+    await vscode.commands.executeCommand("SAS.notebook.saveOutput");
+
+    assert.strictEqual(showErrorMessageStub.calledOnce, true);
+    assert.ok(
+      showErrorMessageStub.firstCall.args[0].includes(
+        "Failed to extract output content.",
+      ),
+    );
+    assert.strictEqual(showSaveDialogStub.called, false);
+    assert.strictEqual(writeFileFn.called, false);
+  });
 });
+
+const setActiveOutputCell = (items: { mime: string; data: Uint8Array }[]) => {
+  const cell = { outputs: [{ items }] };
+  const notebook = {
+    uri: vscode.Uri.file("C:/temp/results.sasnb"),
+    cellAt: sinon.stub().returns(cell),
+  };
+  sinon.stub(vscode.window, "activeNotebookEditor").get(
+    () =>
+      ({
+        notebook,
+        selection: { start: 0 },
+      }) as unknown as vscode.NotebookEditor,
+  );
+};
+
+const openOutputTestNotebook = async (cells: vscode.NotebookCellData[]) => {
+  const notebook = await vscode.workspace.openNotebookDocument(
+    "sas-notebook",
+    new vscode.NotebookData(cells),
+  );
+  await vscode.window.showNotebookDocument(notebook, {
+    selections: [new vscode.NotebookRange(0, 0)],
+  });
+  return notebook;
+};
