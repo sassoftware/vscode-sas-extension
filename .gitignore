@@ -8,3 +8,4 @@ node_modules
 .history
 .nyc_output/
 coverage-server/
+coverage-client/

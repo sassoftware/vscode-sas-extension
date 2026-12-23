@@ -30,9 +30,9 @@ const MACRO_IF_CASE = [
 ].join("\n");
 
 describe("Test code zone for macro functions", () => {
-  it("classifies %SCAN as MACRO_FUNC instead of MACRO_STMT", () => {
+  it("classifies %SCAN as MACRO_FUNC instead of MACRO_STMT at document start", () => {
     assert.equal(
-      getZone("%SCAN(&var,1)"),
+      getZone("%SCAN(&var,1)", 0, 0),
       CodeZoneManager.ZONE_TYPE.MACRO_FUNC,
     );
   });
