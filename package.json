@@ -1575,7 +1575,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "glob": "^13.0.3",
     "mocha": "^11.8.0",
-    "papaparse": "^5.7.0",
+    "papaparse": "^5.7.1",
     "path-browserify": "^1.0.1",
     "prettier": "^3.9.9",
     "proxyquire": "^2.1.3",
