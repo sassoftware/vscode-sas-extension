@@ -3677,11 +3677,11 @@ export class LexerEx {
       totalLines,
       line,
       text,
-      token = null;
-    const endExp =
-      Lexer.isCards4[this.curr.name] || Lexer.isParmcards4[this.curr.name]
-        ? /^;;;;/
-        : /;/;
+      token = null,
+      endMatch: RegExpExecArray | null = null;
+    const isFourSemicolons =
+      Lexer.isCards4[this.curr.name] || Lexer.isParmcards4[this.curr.name];
+    const endExp = isFourSemicolons ? /^;;;;/ : /;/;
 
     if (this.cardsState === this.CARDS_STATE.IN_CMD) {
       token = this.getNext_();
@@ -3699,7 +3699,8 @@ export class LexerEx {
         //this line is data
         this.cardsState = this.CARDS_STATE.IN_DATA;
         //get data range
-        this.startLineForCardsData = token.start.line; //ignore blank lines
+        // data starts on the line after `cards;`, so leading blank records
+        // are part of the data token
         totalLines = this.model.getLineCount();
         line = token.start.line;
         text = "";
@@ -3707,7 +3708,8 @@ export class LexerEx {
           text = this.model.getLine(line);
           //find ';;;;' and it must be the start of a line
           // or find ';'
-          if (endExp.test(text)) {
+          endMatch = endExp.exec(text);
+          if (endMatch) {
             break;
           } else {
             line++;
@@ -3716,11 +3718,17 @@ export class LexerEx {
 
         // FIXID S0890608: data in "datalines" statement does not change color when I input the SAS code in CE
         // No matter whether found, always returns cardsdata
-        line--;
         this.lexer.start.line = this.startLineForCardsData;
         this.lexer.start.column = 0;
-        this.lexer.curr.line = line;
-        this.lexer.curr.column = this.model.getLine(line).length;
+        // CARDS4 uses a line-start `;;;;` terminator, so keep its line-based handling.
+        if (endMatch && !isFourSemicolons) {
+          this.lexer.curr.line = line;
+          this.lexer.curr.column = endMatch.index;
+        } else {
+          line--;
+          this.lexer.curr.line = line;
+          this.lexer.curr.column = this.model.getLine(line).length;
+        }
         //TODO: IMPROVE
         return this._changeCardsDataToken({
           type: Lexer.TOKEN_TYPES.CARDSDATA,

@@ -107,44 +107,51 @@ Here is the testing process for this project. Code is merged through pull reques
 
 ### Label Quick Reference
 
-| Label                    | Stage                                  | Added by  | When                                 |
-| ------------------------ | -------------------------------------- | --------- | ------------------------------------ |
-| `Ready for Test`         | PR is ready for testing (before merge) | Developer | Code review is approved              |
-| `In Test`                | Tester is testing the PR branch        | Tester    | Testing on the topic branch starts   |
-| `Ready for Merge`        | PR branch testing is done              | Tester    | All issues pass on the topic branch  |
-| `Ready for Verification` | Merged, needs checking on main         | Developer | The PR is merged to main             |
-| `In Verification`        | Tester is verifying on the main branch | Tester    | Verification on main starts          |
-| `Verified`               | Confirmed on main                      | Tester    | All issues pass on main              |
-| `Ready for Release`      | Release check passed                   | Tester    | Re-verified on the release candidate |
+| Label                    | Stage                                  | Added by   | When                                 |
+| ------------------------ | -------------------------------------- | ---------- | ------------------------------------ |
+| `ready for test`         | PR is ready for testing (before merge) | Developer  | Code review is approved              |
+| `in test`                | Tester is testing the PR branch        | Tester     | Testing on the topic branch starts   |
+| `ready for merge`        | PR branch testing is done              | Tester     | All issues pass on the topic branch  |
+| `ready for verification` | Merged, needs checking on main         | Developer  | The PR is merged to main             |
+| `in verification`        | Tester is verifying on the main branch | Tester     | Verification on main starts          |
+| `verified`               | Confirmed on main                      | Tester     | All issues pass on main              |
+| `ready for release`      | Release check passed                   | Tester     | Re-verified on the release candidate |
+| `released`               | Officially released                    | Automation | Release is successfully published    |
 
-Only one of these labels should be on a pull request at a time. When you add the next label, remove the previous one.
+Only one of these labels should be on a pull request at a time. When you add the next label, remove the previous one. The transition from `ready for release` to `released` is handled automatically.
 
 ### 1. Before Merge: Review and Testing
 
 - **Developers** add label `doc needed` and document content in readme in the pull request if it needs document changes.
 - **Developers** link GitHub issues which are to be fixed in the pull request.
 - Generally, we like to get two approvals on a pull request. A code review from a development contributor is required before the change can move to testing.
-- **Developers** add `Ready for Test` after the code review is complete and approved, then change assignee to David Bailey (davidbaileync).
+- **Developers** add `ready for test` after the code review is complete and approved, then change assignee to David Bailey (davidbaileync).
 - **David Bailey** assigns it to the correct tester.
 - **Developers or testers** add acceptance criteria tests in the pull request.
-- **Testers** replace `Ready for Test` with `In Test` and start testing. Testers make sure readme is changed if label `doc needed` exists in this PR.
-  - If the issues are fixed in topic branch code, testers approve the pull request, replace `In Test` with `Ready for Merge`, then change assignee to developer.
-  - If the issues are not fixed in topic branch code, testers add comments in the pull request, wait for the developer's investigation, and retest the updated topic branch build. Once all the issues are fixed, testers approve the pull request, replace `In Test` with `Ready for Merge`, then change assignee to developer.
+- **Testers** replace `ready for test` with `in test` and start testing. Testers make sure readme is changed if label `doc needed` exists in this PR.
+  - If the issues are fixed in topic branch code, testers approve the pull request, replace `in test` with `ready for merge`, then change assignee to developer.
+  - If the issues are not fixed in topic branch code, testers add comments in the pull request, wait for the developer's investigation, and retest the updated topic branch build. Once all the issues are fixed, testers approve the pull request, replace `in test` with `ready for merge`, then change assignee to developer.
 
 ### 2. After Merge: Verification on Main
 
-- **Developers** merge code to main branch, replace `Ready for Merge` with `Ready for Verification`, and change assignee to tester.
-- **Testers** replace `Ready for Verification` with `In Verification` and verify the pull request in main branch. Testers verify readme content is changed and correct if label `doc needed` exists in this PR.
-  - If the issues are fixed in main branch, testers replace `In Verification` with `Verified`, update the GitHub issue status to 'Done', and update the GitHub PR status to 'Done'. The pull request stays assigned to the tester until the release check.
+- **Developers** merge code to main branch, replace `ready for merge` with `ready for verification`, and change assignee to tester.
+- **Testers** replace `ready for verification` with `in verification` and verify the pull request in main branch. Testers verify readme content is changed and correct if label `doc needed` exists in this PR.
+  - If the issues are fixed in main branch, testers replace `in verification` with `verified`, update the GitHub issue status to 'Done', and update the GitHub PR status to 'Done'. The pull request stays assigned to the tester until the release check.
   - If the issues are not fixed in main branch, testers add comments in the pull request, reopen the pull request and assign it to developer.
 
 ### 3. Before Release: Release Check
 
-- **Testers** re-verify every pull request still assigned to them with label `Verified`, using the release candidate build.
-  - If no issues are found, testers replace `Verified` with `Ready for Release`, and assign the GitHub issue to David Bailey (davidbaileync).
+- **Testers** re-verify every pull request still assigned to them with label `verified`, using the release candidate build.
+  - If no issues are found, testers replace `verified` with `ready for release`, and assign the GitHub issue to David Bailey (davidbaileync).
   - If an issue is found, testers add comments in the pull request, open a new issue or reopen the existing one, and assign it to the developer.
 - **The manager** adds the milestone and closes the GitHub issue.
   - Milestones are only added to GitHub issues, they should not be added to individual PRs.
+
+### 4. After Release: Label Update
+
+- Once the official release is successfully published, the release workflow automatically replaces `ready for release` with `released` on all pull requests merged into main that have the `ready for release` label.
+- No manual label updates are required when the automation completes successfully.
+- The label update summary is available in the [Package and Publish VSIX](https://github.com/sassoftware/vscode-sas-extension/actions/workflows/package.yml) workflow run.
 
 ## Testing Unreleased Features
 

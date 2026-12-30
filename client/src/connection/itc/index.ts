@@ -90,11 +90,20 @@ export class ITCSession extends Session {
     this._passwordKey = `${value.host}${value.protocol}${value.username}`;
   }
 
+  protected establishConnection = async (): Promise<void> => {
+    try {
+      await this.connectShell();
+    } catch (error) {
+      this.resetSessionState();
+      throw error;
+    }
+  };
+
   /**
    * Initialization logic that should be performed prior to execution.
    * @returns void promise.
    */
-  protected establishConnection = async (): Promise<void> => {
+  protected connectShell = async (): Promise<void> => {
     const { host, port, protocol, username, interopLibraryFolderPath } =
       this._config;
     const setupPromise = new Promise<void>((resolve, reject) => {
@@ -190,6 +199,33 @@ export class ITCSession extends Session {
     this._password = "";
   };
 
+  private resetSessionState = () => {
+    this._pollingForLogResults = false;
+    if (this._shellProcess) {
+      // Stop handling output from this shell; leftover errors from a failed
+      // setup would otherwise hit already-cleared state
+      this._shellProcess.stdout.removeListener("data", this.onShellStdOut);
+      this._shellProcess.stderr.removeListener("data", this.onShellStdErr);
+      if (!this._shellProcess.killed) {
+        this._shellProcess.stdin.write(
+          "$runner.Close()\n",
+          this.onWriteComplete,
+        );
+        this._shellProcess.kill();
+      }
+      this._shellProcess = undefined;
+    }
+    // ensure next connection runs the custom autoexec again
+    this._customAutoExecState.executed = false;
+    this._customAutoExecState.running = false;
+    this._workDirectory = undefined;
+    this._runReject = undefined;
+    this._runResolve = undefined;
+    // Clear sessionInstance so the next connection creates a new IOM session instance.
+    sessionInstance = undefined;
+    this.clearPassword();
+  };
+
   private fetchPassword = async (): Promise<string> => {
     if (this._config.protocol === ITCProtocol.COM) {
       return "";
@@ -203,18 +239,24 @@ export class ITCSession extends Session {
 
     const source = new CancellationTokenSource();
     this._passwordInputCancellationTokenSource = source;
-    this._password =
-      (await window.showInputBox(
-        {
-          ignoreFocusOut: true,
-          password: true,
-          prompt: l10n.t("Enter your password for this connection."),
-          title: l10n.t("Enter your password"),
-        },
-        this._passwordInputCancellationTokenSource.token,
-      )) || "";
+    const password = await window.showInputBox(
+      {
+        ignoreFocusOut: true,
+        password: true,
+        prompt: l10n.t("Enter your password for this connection."),
+        title: l10n.t("Enter your password"),
+      },
+      source.token,
+    );
+    this._passwordInputCancellationTokenSource = undefined;
 
-    return this._password;
+    // Escape returns undefined, stop the sign in instead of sending an empty password
+    if (password === undefined) {
+      throw new Error(l10n.t("Sign in was cancelled."));
+    }
+
+    this._password = password;
+    return password;
   };
 
   /**
@@ -284,27 +326,7 @@ export class ITCSession extends Session {
    */
   protected _close = async (): Promise<void> => {
     return new Promise((resolve) => {
-      // Autoexec can start log polling during session setup. Stop polling before
-      // closing the shell process in case the session is closed while autoexec is running.
-      this._pollingForLogResults = false;
-      if (this._shellProcess) {
-        this._shellProcess.stdin.write(
-          "$runner.Close()\n",
-          this.onWriteComplete,
-        );
-        this._shellProcess.kill();
-        this._shellProcess = undefined;
-
-        // ensure next connection runs the custom autoexec again
-        this._customAutoExecState.executed = false;
-        this._customAutoExecState.running = false;
-        this._workDirectory = undefined;
-        this._runReject = undefined;
-        this._runResolve = undefined;
-        // Clear sessionInstance so the next connection creates a new IOM session instance.
-        sessionInstance = undefined;
-      }
-      this.clearPassword();
+      this.resetSessionState();
       resolve();
       updateStatusBarItem(false);
     });
@@ -374,8 +396,7 @@ export class ITCSession extends Session {
     if (!errorMessage) {
       return;
     }
-
-    this._runReject(
+    this._runReject?.(
       new Error(this.fetchHumanReadableErrorMessage(errorMessage)),
     );
 
@@ -393,7 +414,7 @@ export class ITCSession extends Session {
 
       this.clearPassword();
 
-      this._shellProcess.kill();
+      this._shellProcess?.kill();
       this._workDirectory = undefined;
       this._customAutoExecState.executed = false;
       this._customAutoExecState.running = false;

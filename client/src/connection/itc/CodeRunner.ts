@@ -28,7 +28,9 @@ export async function executeRawCode(code: string): Promise<string> {
       endTag,
     );
 
-  wait = wait ? wait.then(task) : task();
+  // Run after the previous task finishes, whether it succeeded or failed,
+  // so one failed sign in doesn't block every later request
+  wait = wait ? wait.then(task, task) : task();
   return wait;
 }
 
