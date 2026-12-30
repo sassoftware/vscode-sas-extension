@@ -44,6 +44,7 @@ const NON_CODE_STYLES = [
   "namelit",
   "hex",
   "cards-data",
+  "embedded-code",
 ];
 const MACRO_QUOTING_FUNC = /^%(NR)?(STR|QUOTE|BQUOTE)$/i;
 const KEYWORD_ARG = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=/;
@@ -176,6 +177,10 @@ const optionNameZones = new Set([
   ZONE_TYPE.MACRO_DEF_OPT,
   ZONE_TYPE.MACRO_STMT_OPT,
 ]);
+
+const repeatableStatementOptions: Record<string, ReadonlySet<string>> = {
+  BY: new Set(["DESCENDING"]),
+};
 
 function _distinctList(list: string[]) {
   const newList = [],
@@ -2354,11 +2359,92 @@ export class CompletionProvider {
       return items;
     }
 
-    const text = this._buildRelevantTextWindow(position);
-    const scopes = [""];
+    const getOptionScanLine = (line: number) => {
+      const lineText = this.model.getLine(line);
+      const syntax = this.syntaxProvider.getSyntax(line) || [];
+      let text = "";
+      let boundaryText = "";
+      let start = 0;
+      for (let index = 0; index < syntax.length; index++) {
+        if (syntax[index].style === "namelit") {
+          const from = syntax[index].start;
+          const to = syntax[index + 1]?.start ?? lineText.length;
+          text += lineText.substring(start, from);
+          if (to > from) {
+            text += "0" + " ".repeat(to - from - 1);
+          }
+          boundaryText +=
+            lineText.substring(start, from) + " ".repeat(to - from);
+          start = to;
+          continue;
+        }
+        const from = syntax[index].start;
+        const to = syntax[index + 1]?.start ?? lineText.length;
+        const style = syntax[index].style;
+        text +=
+          lineText.substring(start, from) +
+          (style === "comment" ||
+          style === "macro-comment" ||
+          style === "cards-data" ||
+          style === "embedded-code"
+            ? " ".repeat(to - from)
+            : lineText.substring(from, to));
+        boundaryText +=
+          lineText.substring(start, from) +
+          (NON_CODE_STYLES.includes(style)
+            ? " ".repeat(to - from)
+            : lineText.substring(from, to));
+        start = to;
+      }
+      text += lineText.substring(start);
+      boundaryText += lineText.substring(start);
+      return { text, boundaryText };
+    };
+
+    const beforeCursor: string[] = [];
+    for (let line = position.line; line >= 0; line--) {
+      const { text: lineText, boundaryText } = getOptionScanLine(line);
+      const end = line === position.line ? position.character : lineText.length;
+      const boundary = boundaryText.slice(0, end).lastIndexOf(";");
+      beforeCursor.push(
+        boundary === -1
+          ? lineText.slice(0, end)
+          : lineText.slice(boundary + 1, end),
+      );
+      if (boundary !== -1) {
+        break;
+      }
+    }
+    beforeCursor.reverse();
+    const textBeforeCursor = beforeCursor.join("\n");
+
+    const afterCursor: string[] = [];
+    for (let line = position.line; line < this.model.getLineCount(); line++) {
+      const { text: lineText, boundaryText } = getOptionScanLine(line);
+      const start = line === position.line ? position.character : 0;
+      const boundary = boundaryText.indexOf(";", start);
+      afterCursor.push(
+        boundary === -1
+          ? lineText.slice(start)
+          : lineText.slice(start, boundary),
+      );
+      if (boundary !== -1) {
+        break;
+      }
+    }
+    const text = textBeforeCursor + afterCursor.join("\n");
+    const cursorOffset = textBeforeCursor.length;
+
+    const scopes = [{ text: "" }];
+    let cursorScope: { text: string } | undefined;
+    let cursorScopeOffset: number | undefined;
     let quote: "'" | '"' | undefined;
 
     for (let i = 0; i < text.length; i++) {
+      if (i === cursorOffset) {
+        cursorScope = scopes[scopes.length - 1];
+        cursorScopeOffset = cursorScope.text.length;
+      }
       const char = text[i];
       if (quote) {
         if (char === quote) {
@@ -2368,35 +2454,97 @@ export class CompletionProvider {
             quote = undefined;
           }
         }
-        scopes[scopes.length - 1] += " ";
+        scopes[scopes.length - 1].text += " ";
       } else if (char === "'" || char === '"') {
         quote = char;
-        scopes[scopes.length - 1] += " ";
+        scopes[scopes.length - 1].text += "0";
       } else if (char === "(") {
-        scopes[scopes.length - 1] += " ";
-        scopes.push("");
+        scopes[scopes.length - 1].text += "0";
+        scopes.push({ text: "" });
       } else if (char === ")") {
         if (scopes.length > 1) {
           scopes.pop();
         }
-        scopes[scopes.length - 1] += " ";
+        scopes[scopes.length - 1].text += " ";
       } else if (char === ";") {
-        scopes.splice(0, scopes.length, "");
+        if (cursorScope) {
+          break;
+        }
+        scopes.splice(0, scopes.length, { text: "" });
       } else {
-        scopes[scopes.length - 1] += char;
+        scopes[scopes.length - 1].text += char;
       }
+    }
+    if (!cursorScope && cursorOffset === text.length) {
+      cursorScope = scopes[scopes.length - 1];
+      cursorScopeOffset = cursorScope.text.length;
     }
 
     const selectedOptions = new Set<string>();
-    const assignments = /([A-Za-z_][\w.]*)\s*=/g;
-    let match;
-    while ((match = assignments.exec(scopes[scopes.length - 1])) !== null) {
-      selectedOptions.add(match[1].toUpperCase());
+    const standaloneOptions = new Set<string>();
+    const scopeText = cursorScope?.text || "";
+    const isProcStatementOptionZone =
+      zone === ZONE_TYPE.PROC_STMT_OPT || zone === ZONE_TYPE.PROC_STMT_OPT_REQ;
+    const statementName = String(
+      this.popupContext.stmtName ?? "",
+    ).toUpperCase();
+    const isByStatement = isProcStatementOptionZone && statementName === "BY";
+    const optionDelimiter = isProcStatementOptionZone
+      ? scopeText.indexOf("/")
+      : -1;
+    const standaloneOptionsStart = isProcStatementOptionZone
+      ? isByStatement
+        ? 0
+        : optionDelimiter === -1
+          ? scopeText.length
+          : optionDelimiter + 1
+      : 0;
+    const repeatableOptions = repeatableStatementOptions[statementName];
+    const completionOptionNames = isByStatement
+      ? new Set(
+          items.map((item) =>
+            (typeof item === "string" ? item : item.name)
+              .replace(/=$/, "")
+              .toUpperCase(),
+          ),
+        )
+      : undefined;
+    const tokens = [...scopeText.matchAll(/[%&]?[A-Za-z_][\w.]*|\S/g)];
+    for (let index = 0; index < tokens.length; index++) {
+      const token = tokens[index][0];
+      const tokenStart = tokens[index].index!;
+      const tokenEnd = tokenStart + token.length;
+      if (
+        cursorScopeOffset !== undefined &&
+        tokenStart < cursorScopeOffset &&
+        cursorScopeOffset <= tokenEnd
+      ) {
+        continue;
+      }
+      if (/^[A-Za-z_]/.test(token) && tokens[index - 1]?.[0] !== "=") {
+        if (tokens[index + 1]?.[0] === "=") {
+          selectedOptions.add(token.toUpperCase());
+        } else if (tokenStart >= standaloneOptionsStart) {
+          const optionName = token.toUpperCase();
+          if (
+            isByStatement &&
+            (!completionOptionNames?.has(optionName) ||
+              repeatableOptions?.has(optionName))
+          ) {
+            continue;
+          }
+          standaloneOptions.add(optionName);
+        }
+      }
     }
 
     return items.filter((item) => {
       const name = typeof item === "string" ? item : item.name;
-      return !selectedOptions.has(name.replace(/=$/, "").toUpperCase());
+      const identifier = name.replace(/=$/, "").toUpperCase();
+      return (
+        !selectedOptions.has(identifier) &&
+        (name.endsWith("=") || !standaloneOptions.has(identifier))
+      );
     });
   }
 
