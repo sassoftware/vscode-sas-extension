@@ -45,6 +45,26 @@ describe("Selected option completions", () => {
       hidden: [],
     },
     {
+      name: "keeps the standalone option being edited available",
+      text: "proc sort nod|upkey;",
+      hidden: [],
+    },
+    {
+      name: "keeps the assignment option being edited available",
+      text: "proc sort da|ta=names;",
+      hidden: [],
+    },
+    {
+      name: "still hides a separate occurrence of the standalone option being edited",
+      text: "proc sort nodupkey nod|upkey;",
+      hidden: ["NODUPKEY"],
+    },
+    {
+      name: "still hides a separate occurrence of the assignment option being edited",
+      text: "proc sort data=old da|ta=new;",
+      hidden: ["DATA="],
+    },
+    {
       name: "keeps standalone options available after quoted and grouped values",
       text: 'proc sort label="value" nodupkey other=(value) |;',
       hidden: ["NODUPKEY", "OTHER="],
@@ -85,6 +105,72 @@ describe("Selected option completions", () => {
       );
     });
   }
+
+  it("does not treat TABLES variables as standalone options", async () => {
+    const text = "proc freq;\ntables missing / |;";
+    const document = TextDocument.create(
+      "tables_variable_options.sas",
+      "sas",
+      1,
+      text.replace("|", ""),
+    );
+    const languageServer = new LanguageServiceProvider(document);
+    languageServer.syntaxProvider.lexer.syntaxDb.getProcedureStatementOptions =
+      (
+        _procName: string,
+        _stmtName: string,
+        callback: (data: string[]) => void,
+      ) => {
+        callback(["MISSING", "CHISQ"]);
+        return undefined;
+      };
+
+    const completion = await languageServer.completionProvider.getCompleteItems(
+      {
+        textDocument: { uri: document.uri },
+        position: document.positionAt(text.indexOf("|")),
+      },
+    );
+
+    const labels = (completion?.items || []).map((item) =>
+      String(item.label).toUpperCase(),
+    );
+    assert.include(labels, "MISSING");
+    assert.include(labels, "CHISQ");
+  });
+
+  it("keeps repeatable DESCENDING available in a BY statement", async () => {
+    const text = "proc means;\nby descending height notsorted |;";
+    const document = TextDocument.create(
+      "repeatable_by_option.sas",
+      "sas",
+      1,
+      text.replace("|", ""),
+    );
+    const languageServer = new LanguageServiceProvider(document);
+    languageServer.syntaxProvider.lexer.syntaxDb.getProcedureStatementOptions =
+      (
+        _procName: string,
+        _stmtName: string,
+        callback: (data: string[]) => void,
+      ) => {
+        callback(["DESCENDING", "NOTSORTED"]);
+        return undefined;
+      };
+
+    const completion = await languageServer.completionProvider.getCompleteItems(
+      {
+        textDocument: { uri: document.uri },
+        position: document.positionAt(text.indexOf("|")),
+      },
+    );
+
+    const labels = (completion?.items || []).map((item) =>
+      String(item.label).toUpperCase(),
+    );
+    assert.include(labels, "DESCENDING");
+    assert.notInclude(labels, "NOTSORTED");
+  });
 
   const groupCases = [
     {
@@ -233,6 +319,85 @@ describe("Selected option completions", () => {
       String(item.label).toUpperCase(),
     );
     assert.notInclude(labels, "SESSREF=");
+    assert.include(labels, "OTHER=");
+  });
+
+  it("does not treat a name-literal suffix as a standalone option", async () => {
+    const text = "proc means data='my data'n |;";
+    const document = TextDocument.create(
+      "name_literal_options.sas",
+      "sas",
+      1,
+      text.replace("|", ""),
+    );
+    const languageServer = new LanguageServiceProvider(document);
+    languageServer.syntaxProvider.lexer.syntaxDb.getProcedureOptions = (
+      _procName: string,
+      callback: (data?: string[]) => void,
+    ) => {
+      callback(["DATA=", "N"]);
+      return undefined;
+    };
+
+    const completion = await languageServer.completionProvider.getCompleteItems(
+      {
+        textDocument: { uri: document.uri },
+        position: document.positionAt(text.indexOf("|")),
+      },
+    );
+
+    const labels = (completion?.items || []).map((item) =>
+      String(item.label).toUpperCase(),
+    );
+    assert.notInclude(labels, "DATA=");
+    assert.include(labels, "N");
+  });
+
+  it("ignores quotes in card data and embedded code before the current PROC", async () => {
+    const text = [
+      "proc python;",
+      "submit;",
+      `print("O'Brien")`,
+      "endsubmit;",
+      "run;",
+      "data _null_;",
+      "input name $;",
+      "datalines;",
+      "O'Brien",
+      ";",
+      "proc sort |nodupkey;",
+    ].join("\n");
+    const document = TextDocument.create(
+      "non_code_option_scan.sas",
+      "sas",
+      1,
+      text.replace("|", ""),
+    );
+    const languageServer = new LanguageServiceProvider(document);
+    const styles = Array.from({ length: document.lineCount }, (_, line) =>
+      languageServer.syntaxProvider.getSyntax(line).map((token) => token.style),
+    ).flat();
+    assert.include(styles, "embedded-code");
+    assert.include(styles, "cards-data");
+    languageServer.syntaxProvider.lexer.syntaxDb.getProcedureOptions = (
+      _procName: string,
+      callback: (data?: string[]) => void,
+    ) => {
+      callback(["NODUPKEY", "OTHER="]);
+      return undefined;
+    };
+
+    const completion = await languageServer.completionProvider.getCompleteItems(
+      {
+        textDocument: { uri: document.uri },
+        position: document.positionAt(text.indexOf("|")),
+      },
+    );
+
+    const labels = (completion?.items || []).map((item) =>
+      String(item.label).toUpperCase(),
+    );
+    assert.notInclude(labels, "NODUPKEY");
     assert.include(labels, "OTHER=");
   });
 });
